@@ -1,0 +1,186 @@
+"use client";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { APP_NAME, GROUP_HREF, SOLO_HREF } from "@/lib/config";
+import { CONNECTED, api, supabase, toTrip, useRemoteTrip, useSession, type Remote, type View } from "@/lib/remote";
+import { Step, useTrip } from "@/lib/trip";
+import { Btn } from "../fx";
+import Discover, { Waiting } from "./Discover";
+import { Budget, Hotel, Invite, type StepProps } from "./steps";
+import Itinerary from "./Itinerary";
+import Recap, { Photo } from "./Recap";
+import Share from "./Share";
+
+const LABELS: Record<Step, string> = { invite: "Invite", destination: "Destination", hotel: "Hotel", budget: "Budget", itinerary: "Itinerary", share: "Share", recap: "Recap" };
+const NAME_KEY = "wandrly-name", tripKey = (m: string) => `wandrly-remote-${m}`;
+const store = { get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } }, set: (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage blocked: nothing to remember */ } } };
+
+const Header = ({ onReset }: { onReset?: () => void }) => (
+  <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
+    <Link href="/" className="font-serif text-2xl">{APP_NAME}</Link>
+    <div className="flex items-center gap-4 text-sm">
+      {onReset && <button className="text-muted underline" onClick={onReset}>Start over</button>}
+      {supabase && <button className="text-muted underline" onClick={() => supabase?.auth.signOut()}>Sign out</button>}
+    </div>
+  </header>
+);
+
+const Chooser = () => (
+  <main id="main" className="mx-auto max-w-3xl px-5 py-16 text-center">
+    <h1 className="font-serif text-5xl">How are you travelling?</h1>
+    <div className="mt-8 flex flex-wrap justify-center gap-4"><Btn href={SOLO_HREF}>Solo</Btn><Btn kind="ghost" href={GROUP_HREF}>With a group</Btn></div>
+  </main>
+);
+
+export default function PlanApp() {
+  return CONNECTED ? <Connected /> : <Demo />;
+}
+
+// ── Demo mode: no Supabase configured. Everything stays in this browser.
+function Demo() {
+  const sp = useSearchParams(), router = useRouter();
+  const q = sp.get("mode"), fresh = sp.get("new"), start = sp.get("start");
+  const mode = q === "solo" || q === "group" ? q : null;
+  const { trip, update, reset } = useTrip(mode);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  // ?new=1 (from the landing page) starts a fresh trip once, then drops the flag from the URL.
+  const loaded = !!trip;
+  useEffect(() => {
+    if (!fresh || !mode || !loaded) return;
+    reset(mode);
+    router.replace(`/plan?mode=${mode}${start ? `&start=${start}` : ""}`);
+  }, [fresh, mode, loaded, start, reset, router]);
+  if (!trip) return <><Header />{mode ? <Waiting text="Loading your trip…" /> : <Chooser />}</>;
+  return (
+    <>
+      <Header onReset={() => { if (confirm("Start a new trip? This clears the current one.")) { setPhotos([]); reset(trip.mode); } }} />
+      <p className="mx-auto mb-4 max-w-5xl px-5 text-sm"><span className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-gold">Demo mode</span> <span className="text-muted">No account needed. Friends, votes and budgets of others are simulated, and data stays in this browser.</span></p>
+      <Flow p={{ trip, update, go: (s) => update({ step: s }) }} photos={photos} setPhotos={setPhotos} />
+    </>
+  );
+}
+
+// ── Connected mode: Supabase sign-in, trips saved through the Node API.
+function Connected() {
+  const sp = useSearchParams(), router = useRouter(), session = useSession();
+  const mode = sp.get("mode"), invite = sp.get("invite"), id = sp.get("trip"), fresh = sp.get("new"), start = sp.get("start");
+  const [err, setErr] = useState("");
+
+  // Turn ?mode= or ?invite= into a real trip id, then keep only ?trip= in the URL.
+  useEffect(() => {
+    if (!session || id) return;
+    const displayName = store.get(NAME_KEY);
+    const go = (tripId: string, m?: string) => { if (m) store.set(tripKey(m), tripId); router.replace(`/plan?trip=${tripId}${start ? `&start=${start}` : ""}`); };
+    if (invite) api<{ tripId: string }>(`/api/invites/${encodeURIComponent(invite)}/join`, { method: "POST", body: JSON.stringify({ displayName }) }).then((r) => go(r.tripId), (e) => setErr(e.message));
+    else if (mode === "solo" || mode === "group") {
+      const last = fresh ? "" : store.get(tripKey(mode));
+      if (last) go(last);
+      else api<View>("/api/trips", { method: "POST", body: JSON.stringify({ mode, displayName }) }).then((v) => go(v.trip.id, mode), (e) => setErr(e.message));
+    }
+  }, [session, id, invite, mode, fresh, start, router]);
+
+  if (session === undefined) return <><Header /><Waiting text="Loading…" /></>;
+  if (!session) return <><Header /><SignIn joining={!!invite} /></>;
+  if (err) return <><Header /><Problem text={err} /></>;
+  if (!id) return mode || invite ? <><Header /><Waiting text={invite ? "Joining the trip…" : "Creating your trip…"} /></> : <><Header /><Chooser /></>;
+  return <RemoteTrip id={id} />;
+}
+
+function RemoteTrip({ id }: { id: string }) {
+  const r = useRemoteTrip(id);
+  const router = useRouter();
+  const [photos, setPhotos] = useState<Photo[]>([]); // recap photos stay in this browser
+  if (!r.view) return <><Header />{r.error ? <Problem text={r.error.text} onNew={r.error.status === 404} /> : <Waiting text="Loading your trip…" />}</>;
+  const remote = r as Remote;
+  const trip = toTrip(r.view);
+  const go = (s: Step) => r.update({ step: s });
+  return (
+    <>
+      <Header onReset={() => { if (confirm("Start a new trip? This one stays saved for its members.")) { store.set(tripKey(trip.mode), ""); router.push(`/plan?mode=${trip.mode}&new=1`); } }} />
+      <p className="mx-auto mb-4 max-w-5xl px-5 text-sm text-muted">{r.view.isHost ? "You're the host" : "You're a member"} · {r.view.members.length} {r.view.members.length === 1 ? "traveller" : "travellers"} · saved{r.error && <span role="alert" className="ml-2 text-rose">· {r.error.text}</span>}</p>
+      <Flow p={{ trip, update: r.update, go, remote }} photos={photos} setPhotos={setPhotos} />
+    </>
+  );
+}
+
+function SignIn({ joining }: { joining: boolean }) {
+  const [name, setName] = useState(store.get(NAME_KEY));
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<"" | "sending" | "sent">("");
+  const [err, setErr] = useState("");
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState("sending"); setErr("");
+    store.set(NAME_KEY, name.trim());
+    // The link brings them back to this exact URL (including any invite code).
+    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.href, data: { name: name.trim() } } });
+    if (error) { setErr(error.message); setState(""); } else setState("sent");
+  };
+  return (
+    <main id="main" className="mx-auto max-w-md px-5 py-12">
+      <h1 className="font-serif text-4xl">{joining ? "Join the trip" : "Sign in to save your trip"}</h1>
+      <p className="mt-2 text-muted">We’ll email you a sign-in link. {joining ? "Open it on this device to join." : "Your trip is saved so friends can join from their own phones."}</p>
+      {state === "sent" ? <p role="status" className="glass mt-6 rounded-xl p-5">Check <b>{email}</b> for your sign-in link. Open it on this device.</p> : (
+        <form onSubmit={send} className="mt-6 space-y-4">
+          <label className="block text-sm">Your name (shown to the group)
+            <input required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3" /></label>
+          <label className="block text-sm">Email
+            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3" /></label>
+          {err && <p role="alert" className="text-sm text-rose">{err}</p>}
+          <Btn type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending…" : "Email me a link"}</Btn>
+        </form>
+      )}
+    </main>
+  );
+}
+
+const Problem = ({ text, onNew }: { text: string; onNew?: boolean }) => (
+  <div role="alert" className="mx-auto mt-10 max-w-md rounded-2xl border border-cream/15 p-8 text-center">
+    <p>{text}</p>
+    {onNew && <div className="mt-4 flex justify-center gap-3"><Btn href="/plan?mode=solo&new=1">New solo trip</Btn><Btn kind="ghost" href="/plan?mode=group&new=1">New group trip</Btn></div>}
+  </div>
+);
+
+// Shared step flow for both modes.
+function Flow({ p, photos, setPhotos }: { p: StepProps; photos: Photo[]; setPhotos: React.Dispatch<React.SetStateAction<Photo[]>> }) {
+  const { trip, go, remote } = p;
+  useEffect(() => { window.scrollTo(0, 0); }, [trip.step]);
+  const steps = (Object.keys(LABELS) as Step[]).filter((s) => trip.mode === "group" || s !== "invite");
+  const cur = steps.indexOf(trip.step);
+  const host = !remote || remote.view.isHost;
+  // Later steps need earlier choices; fall back politely if state is incomplete.
+  const after = (s: Step) => steps.indexOf(trip.step) > steps.indexOf(s);
+  const missing: Step | null = after("destination") && !trip.dest ? "destination" : after("hotel") && !trip.hotel ? "hotel"
+    : !remote && (["itinerary", "share"] as Step[]).includes(trip.step) && trip.budgets.You == null ? "budget" : null;
+  return (
+    <>
+      <nav aria-label="Progress" className="mx-auto max-w-5xl overflow-x-auto px-5 pb-4">
+        <ol className="flex min-w-max gap-2 text-sm">
+          {steps.map((s, i) => (
+            <li key={s}><button disabled={i > cur || !host} aria-current={i === cur ? "step" : undefined} onClick={() => go(s)}
+              className={`rounded-full border px-4 py-1.5 ${i === cur ? "btn-sun border-transparent font-semibold" : i < cur ? "border-cream/40" : "border-cream/15 text-muted"}`}>{i + 1}. {LABELS[s]}</button></li>
+          ))}
+        </ol>
+      </nav>
+      <main id="main" className="mx-auto max-w-5xl px-5 pb-24 pt-6">
+        {missing ? (
+          <div role="alert" className="mx-auto max-w-md rounded-2xl border border-cream/15 p-8 text-center">
+            <p>Something is missing from your trip.</p>{host && <Btn className="mt-4" onClick={() => go(missing)}>Go to {LABELS[missing]}</Btn>}
+          </div>
+        ) : (
+          <>
+            {trip.step === "invite" && <Invite {...p} />}
+            {trip.step === "destination" && <Discover {...p} />}
+            {trip.step === "hotel" && <Hotel {...p} />}
+            {trip.step === "budget" && <Budget {...p} />}
+            {trip.step === "itinerary" && <Itinerary {...p} />}
+            {trip.step === "share" && <Share {...p} />}
+            {trip.step === "recap" && <Recap {...p} photos={photos} setPhotos={setPhotos} />}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+

@@ -1,0 +1,79 @@
+# Wandrly
+
+Solo and group trip planner. A short set of travel-agent questions ranks 26 destinations (India and abroad), then the trip moves through hotel, private budgets, a day-by-day itinerary, sharing and a photo recap.
+
+- **Web:** Next.js App Router, React, TypeScript, Tailwind (`app/`, `components/`, `lib/`)
+- **API:** Node.js + Express (`server/`). It handles trip creation, invite redemption, votes, budgets and itinerary generation.
+- **Database:** Supabase Postgres + Supabase Auth (`supabase/migrations/`)
+
+Without Supabase settings, the app runs in a **demo mode** with a visible label. It uses sample friends, simulated votes and browser storage. Connected mode starts automatically once the variables below are set.
+
+## Run
+
+Requires Node 22.18+ (the API runs TypeScript directly with Node).
+
+```powershell
+npm install
+npm --prefix server install
+npm run api        # API on http://localhost:4000 (reads server/.env)
+npm run dev        # web on http://localhost:3000 (reads .env.local)
+```
+
+The web app forwards `/api/*` to `API_URL`, so browsers and phones only need the web address.
+
+Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` (web + API), `npm run lint`, `npm run build`.
+
+## Supabase setup
+
+1. Create a Supabase project.
+2. Apply both migrations in `supabase/migrations/`, in order: `20261129000000_init.sql`, then `20261129000100_api_grants.sql` (new Supabase projects need this grant for the API). Paste each into **SQL Editor → Run**, or use `npx supabase link --project-ref <ref>` and then `npx supabase db push`.
+3. **Authentication → Sign In / Providers:** keep **Email** enabled. Members sign in with a magic link.
+4. **Authentication → URL Configuration:** set Site URL to `http://localhost:3000`. Add redirect URLs `http://localhost:3000/**` and `http://<your-LAN-IP>:3000/**`.
+5. **Project Settings → API keys:** copy the values into the env files.
+
+| File | Variable | Value |
+|---|---|---|
+| `.env.local` | `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
+| `.env.local` | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key |
+| `.env.local` | `API_URL` | `http://localhost:4000` |
+| `server/.env` | `SUPABASE_URL` | Project URL |
+| `server/.env` | `SUPABASE_ANON_KEY` | anon / publishable key |
+| `server/.env` | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key (**server only**) |
+
+Start from `.env.example` and `server/.env.example`. Real `.env*` files are git-ignored. Restart `npm run dev` after changing `.env.local`.
+
+Supabase's built-in email sender only allows a few emails per hour. Add custom SMTP for heavier testing.
+
+### How privacy is enforced
+
+- The API validates every request's Supabase access token, then checks membership and host-only actions.
+- `trips`, `trip_members` and `votes` have RLS on and no browser policies, so only the API's service role reaches them. Primary keys block duplicate memberships and duplicate votes for the same member and option.
+- `budgets` is reached only with the member's own token. RLS allows each member to read and write only their own row. The service role has **no** grant on it, so even an API bug can't read other people's amounts.
+- The group average comes from the `trip_budget_summary()` function. It returns nothing to non-members and hides the average until **3** budgets are in, so no single amount can be worked out. A solo trip shows its one budget to its owner.
+- Share links, WhatsApp text, print views and saved itineraries carry only the group average (or nothing yet), never individual budgets or member names. The API never logs request bodies.
+
+## Test invites from a second device
+
+1. Put both devices on the same Wi-Fi. Run both services and open the web app **via the LAN address** that `npm run dev` prints (e.g. `http://192.168.1.20:3000`), not `localhost`, because invite links use the address you're on.
+2. On device A: **Group → sign in** (magic link) → copy or WhatsApp the invite link.
+3. On device B: open the link → sign in with a different email → open the magic link **on device B** → you join the same trip. Device A sees the new member within about 3 seconds (polling).
+
+If Windows asks, allow Node through the firewall on private networks.
+
+## Demo script (about 3 minutes)
+
+1. **Landing:** the Spiti Valley photo, with Solo and Group on the first screen.
+2. **Solo → Surprise me:** India, Mumbai → *Within India* → *Relaxed* + beach and food → December, 4 days → *Show places*. Each card gives a reason, an estimated cost and its best months. Try *See more*, then *Edit preferences* → *Abroad*, *Adventurous*, mountains → Nepal, Bhutan and others. Pick *Abroad* + *Under ₹30,000* to see the hint about which filter to broaden.
+3. **Solo hotels:** Manali with *Under ₹30,000* → like all four hotels → the shortlist shows each one's nightly price, stay and trip estimate → *Use this hotel* → the itinerary fits ₹30,000. Edit the budget to ₹20,000 to see the options to pick a cheaper liked hotel or a shorter stay. *I know where I'm going* skips the questions.
+4. **Group (connected):** create a trip and open the invite on a second phone. Both members vote on the shortlist, then the host chooses. Hotels are swiped and voted on the same way.
+5. **Budget:** each person saves their own amount. The average stays hidden until 3 are in. Reload to show it persists.
+6. **Itinerary:** the host generates the plan. Totals add up, and the plan flags when it's over budget.
+7. **Share:** WhatsApp, the read-only link and the print view. **Recap:** add photos and record a video (stays on the device).
+
+## Notes
+
+- The catalogue is in `lib/data.ts` and ranking is in `lib/discover.ts`. Both are deterministic and editable. Costs are **indicative INR estimates** (what's included is listed on screen), not live prices or availability. Hotels are sample data.
+- The itinerary planner (`lib/ai.ts`) runs in the API in connected mode and in the browser in demo mode. It uses no paid AI service.
+- Photo credits are in `lib/photo-credits.json` and the site footer. All photos are Wikimedia Commons images under CC BY / CC BY-SA / CC0; the hero is by Timothy A. Gonsalves (CC BY-SA 4.0). No property photos are licensed, so hotel cards show a real hotel photo of the same type, marked **Representative photo**.
+- **Solo budget:** the cap picked in discovery (e.g. "Under ₹30,000" → ₹30,000) carries through to hotels and the itinerary, and can be edited there. The planner keeps your hotel, dates and length. It trims local transport, then food-focused dining, then paid activities, then meals, until the plan fits. If it still doesn't fit, it shows the breakdown and offers a cheaper hotel you liked or a shorter stay. It never switches anything without your click.
+- Recap photos stay in memory on the device (lost on reload). Recording uses `MediaRecorder`.
