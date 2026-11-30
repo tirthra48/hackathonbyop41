@@ -40,6 +40,7 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 | `server/.env` | `SUPABASE_ANON_KEY` | anon / publishable key |
 | `server/.env` | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key (**server only**) |
 | `server/.env` | `ANTHROPIC_API_KEY` | Optional Claude API key (**server only**). When set, generating an itinerary asks Claude (Opus 5.5) to replace "Free time to explore" with specific free things to do, marked "Suggested". Without it, or if the call fails, the plan keeps its free-time slots. |
+| `server/.env` | `GOOGLE_MAPS_API_KEY` | Optional Google Places API (New) key (**server only**). Turns on real hotels: name, address, location and photo from Google. Without it, real hotels show our name and "Photo unavailable". |
 
 Start from `.env.example` and `server/.env.example`. Real `.env*` files are git-ignored. Restart `npm run dev` after changing `.env.local`.
 
@@ -83,7 +84,8 @@ If Windows asks, allow Node through the firewall on private networks.
 
 Every amount is a per-person INR estimate; nothing is a live rate.
 
-- **Hotels:** fixed sample nightly room rates in `lib/data.ts` (`HOTELS`) for Goa, Bali, Manali, Jaipur and Dubai. Other places use `genericHotels`, a rule that scales four rates by the destination's daily cost. Stay per person = rate × nights × rooms ÷ travellers, with up to 2 travellers per room (3 people = 2 rooms), in `generatePlan` (`lib/ai.ts`).
+- **Real hotels** (`lib/realHotels.ts`, 19 destinations): only the Google Place ID plus our own name, locality and tier are stored. Name, address, location and photo are fetched live from Google Places by the API (`GET /api/places/:placeId`, catalogue IDs only), with the photo author and "Google Maps" credit shown. Their nightly figure is a **planning estimate for the tier** (budget/mid/upscale/luxury, scaled by the destination's daily cost), never the property's price; no Google rating is shown. Find and check Place IDs with `npm --prefix server run places:lookup -- <destination ids>`; it keeps a match only when Google's name and location agree with ours.
+- **Sample hotels** (the other 7 destinations, and older saved trips): fixed sample nightly room rates in `lib/data.ts` (`HOTELS`) for Goa, Bali, Manali, Jaipur and Dubai. Other places use `genericHotels`, a rule that scales four rates by the destination's daily cost. Stay per person = rate × nights × rooms ÷ travellers, with up to 2 travellers per room (3 people = 2 rooms), in `generatePlan` (`lib/ai.ts`).
 - **Travel:** one fixed return-travel figure per destination (`transport` in `lib/data.ts`), from a major Indian city.
 - **Food and local transport:** rule-based from the destination's `foodPerDay` (meals = foodPerDay, ×1.25 with the food interest; local transport = 40%, or 20% when trimming), in `lib/ai.ts`.
 - **Activities:** fixed sample costs per activity in `lib/data.ts`. Claude's suggestions (optional) only fill free slots and are always ₹0.

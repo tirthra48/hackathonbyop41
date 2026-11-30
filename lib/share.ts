@@ -1,4 +1,4 @@
-import { Tag, TAGS, findDestination, hotelsFor } from "./data";
+import { Tag, TAGS, findDestination, findHotel } from "./data";
 import { generatePlan } from "./ai";
 
 // Only trip inputs + the GROUP AVERAGE budget (0 = not shared yet) go in the link. Individual budgets and member names never do.
@@ -24,8 +24,7 @@ export function decode(code: string | null): Shared | null {
 
 export function resolve(s: Shared) {
   const dest = findDestination(s.d);
-  const hotels = hotelsFor(dest);
-  const hotel = hotels.find((h) => h.id === s.h) ?? hotels[0];
+  const hotel = findHotel(dest, s.h);
   return { dest, hotel, plan: generatePlan(dest, hotel, s.b, s.p, s.k, s.m) };
 }
 

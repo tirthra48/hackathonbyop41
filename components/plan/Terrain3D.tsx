@@ -2,13 +2,23 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import type * as ML from "maplibre-gl";
-import { panelPad, type Mark, type MapStop } from "./TripMap";
+import { SAT, panelPad, type Mark, type MapStop } from "./TripMap";
 
 // Optional 3D terrain view (MapLibre + open AWS Terrain Tiles). Same pins as the 2D map; calls onFail when WebGL or tiles fail.
-export default function Terrain3D({ marks: fixed, stops, day, active, onPick, onFail }: { marks: Mark[]; stops: MapStop[]; day: number; active: string; onPick: (s: MapStop) => void; onFail: () => void }) {
+export default function Terrain3D({ marks: fixed, stops, day, active, onPick, onFail, satellite = false, onSatelliteFail }: { satellite?: boolean; onSatelliteFail?: () => void; marks: Mark[]; stops: MapStop[]; day: number; active: string; onPick: (s: MapStop) => void; onFail: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<{ ml: typeof ML; m: ML.Map; marks: ML.Marker[] } | null>(null);
-  const pick = useRef(onPick), fail = useRef(onFail), redraw = useRef(() => {});
+  const pick = useRef(onPick), fail = useRef(onFail), redraw = useRef(() => {}), satFail = useRef(onSatelliteFail);
+  // Satellite drapes over the same terrain as a raster layer above the street map; added only when selected.
+  const base = () => {
+    const m = map.current?.m;
+    if (!m) return;
+    if (!m.isStyleLoaded()) { m.once("load", base); return; }
+    if (satellite && !m.getSource("sat")) {
+      m.addSource("sat", { type: "raster", tiles: [SAT.url], tileSize: 256, maxzoom: SAT.maxNativeZoom, attribution: SAT.attribution });
+      m.addLayer({ id: "sat", type: "raster", source: "sat" });
+    } else if (!satellite && m.getSource("sat")) { m.removeLayer("sat"); m.removeSource("sat"); }
+  };
 
   const draw = () => {
     if (!map.current) return;
@@ -16,20 +26,25 @@ export default function Terrain3D({ marks: fixed, stops, day, active, onPick, on
     marks.splice(0).forEach((x) => x.remove());
     const on = (s: MapStop) => !day || s.day === day;
     const b = new ml.LngLatBounds();
-    const add = (lng: number, lat: number, text: string, cls: string, title: string, click?: () => void) => {
+    const add = (lng: number, lat: number, text: string, cls: string, title: string, click?: () => void, popup?: string) => {
       const e = document.createElement("button");
       e.type = "button"; e.className = `trip-pin ${cls}`; e.textContent = text; e.title = title; e.setAttribute("aria-label", title);
       if (click) e.onclick = click;
-      marks.push(new ml.Marker({ element: e }).setLngLat([lng, lat]).addTo(m));
+      const mk = new ml.Marker({ element: e }).setLngLat([lng, lat]);
+      if (popup) mk.setPopup(new ml.Popup({ offset: 16, maxWidth: "240px" }).setHTML(popup));
+      marks.push(mk.addTo(m));
     };
-    for (const k of fixed) { add(k.lng, k.lat, k.text, k.cls, k.title); b.extend([k.lng, k.lat]); }
+    // eslint-disable-next-line react-hooks/immutability -- false positive: the marker DOM is built from copies of these strings
+    for (const k of fixed) { add(k.lng, k.lat, k.text, k.cls, k.title, undefined, k.popup); b.extend([k.lng, k.lat]); }
     for (const s of stops) {
       add(s.lng, s.lat, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim", `${s.n}. ${s.title} — ${s.place}`, () => pick.current(s));
       if (on(s)) b.extend([s.lng, s.lat]);
     }
     if (!b.isEmpty()) m.fitBounds(b, { padding: { top: 60, bottom: 60, left: 60, right: 60 + panelPad() }, maxZoom: 13, pitch: 60, bearing: -20, duration: 800 });
   };
-  useEffect(() => { pick.current = onPick; fail.current = onFail; redraw.current = draw; });
+  useEffect(() => { pick.current = onPick; fail.current = onFail; redraw.current = draw; satFail.current = onSatelliteFail; });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(base, [satellite]);
 
   useEffect(() => {
     let alive = true;
@@ -50,9 +65,15 @@ export default function Terrain3D({ marks: fixed, stops, day, active, onPick, on
           },
         });
         m.addControl(new ml.NavigationControl({ visualizePitch: true }), "top-left");
-        m.on("error", (e) => { if (/dem|terrarium/i.test(String((e as { sourceId?: string }).sourceId ?? e.error?.message))) fail.current(); });
+        let satBad = 0;
+        m.on("error", (e) => {
+          const src = String((e as { sourceId?: string }).sourceId ?? e.error?.message);
+          if (/dem|terrarium/i.test(src)) fail.current();
+          else if (src === "sat" && ++satBad >= 4) satFail.current?.();
+        });
         map.current = { ml, m, marks: [] };
         redraw.current(); // markers are DOM elements, so they don't wait for tiles
+        base();
       } catch { fail.current(); } // no WebGL
     }, () => fail.current());
     return () => { alive = false; map.current?.m.remove(); map.current = null; };

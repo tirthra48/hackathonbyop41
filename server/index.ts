@@ -3,10 +3,11 @@ import type { NextFunction, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { DESTINATIONS, TAGS, findDestination, hotelsFor } from "../lib/data.ts";
+import { DESTINATIONS, TAGS, findDestination, findHotel, hotelsFor, PLACE_IDS } from "../lib/data.ts";
 import type { Tag } from "../lib/data.ts";
 import { generatePlan } from "../lib/ai.ts";
 import { fillFreeTime, suggestionsEnabled } from "./suggest.ts";
+import { placeInfo, placesEnabled } from "./places.ts";
 
 const env = process.env;
 const missing = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"].filter((k) => !env[k]);
@@ -29,7 +30,16 @@ const nameOf = (u: User, v: unknown) => str(v, 40) || str(u.user_metadata?.name,
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "20kb" }));
-app.get("/api/health", (_req, res) => { res.json({ ok: true, supabase: !missing.length, suggestions: suggestionsEnabled }); });
+app.get("/api/health", (_req, res) => { res.json({ ok: true, supabase: !missing.length, suggestions: suggestionsEnabled, places: placesEnabled }); });
+
+// Real hotel details from Google Places, for catalogue Place IDs only (so the key can't be spent on arbitrary lookups).
+// No sign-in needed: the read-only shared page shows hotels too. Not cached: Google's terms allow storing only the Place ID.
+app.get("/api/places/:placeId", async (req, res) => {
+  if (!PLACE_IDS.has(req.params.placeId)) return void res.status(404).json({ error: "Unknown hotel." });
+  if (!placesEnabled) return void res.status(503).json({ error: "Hotel details aren't configured (GOOGLE_MAPS_API_KEY)." });
+  try { res.json(await placeInfo(req.params.placeId)); }
+  catch (e) { console.error("Places:", (e as Error).message); res.status(502).json({ error: "Couldn't load this hotel from Google right now." }); }
+});
 app.use("/api", (_req, res, next) => (missing.length ? res.status(503).json({ error: `API not configured. Missing: ${missing.join(", ")}` }) : next()));
 
 // Every route below needs a valid Supabase access token.
@@ -168,7 +178,7 @@ app.put("/api/trips/:id/budget", load(), async (req, res) => {
 app.post("/api/trips/:id/itinerary", load(true), async (_req, res) => {
   const { db, trip } = res.locals as Ctx;
   if (!trip.dest || !trip.hotel) fail(400, "Pick a destination and hotel first.");
-  const dest = findDestination(trip.dest), hotel = hotelsFor(dest).find((h) => h.id === trip.hotel)!;
+  const dest = findDestination(trip.dest), hotel = findHotel(dest, trip.hotel); // saved trips may hold an older sample hotel id
   const [summary, members] = await Promise.all([
     db.rpc("trip_budget_summary", { p_trip: trip.id }).then(must),
     admin!.from("trip_members").select("user_id", { count: "exact", head: true }).eq("trip_id", trip.id),

@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
 import { generatePlan } from "@/lib/ai";
-import { findDestination, hotelsFor, inr } from "@/lib/data";
+import { findDestination, inr, HOTELS } from "@/lib/data";
 import { CostBreakdown, DayCard, TripMap, mapStops } from "./plan/Itinerary";
 
 // The real itinerary pieces, fed a sample trip: Manali, Snowpeak Lodge, 4 days, ₹30,000 cap.
-const dest = findDestination("Manali"), hotel = hotelsFor(dest)[0];
+const dest = findDestination("Manali"), hotel = HOTELS.manali[0]; // the fixed sample hotel: no live Google calls on the landing page
 const plan = generatePlan(dest, hotel, 30000, ["mountains", "adventure"], 4, 1);
 const { stops, marks } = mapStops(plan, dest, hotel);
 const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;

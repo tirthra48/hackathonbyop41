@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env index.ts",
     "start": "node --env-file-if-exists=.env index.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "places:lookup": "node --env-file-if-exists=.env places-lookup.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

@@ -2,8 +2,9 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { alternatives, generatePlan, type Plan } from "@/lib/ai";
-import { Destination, Hotel, TAGS, Tag, findDestination, hotelsFor, inr } from "@/lib/data";
+import { Destination, Hotel, TAGS, Tag, findDestination, findHotel, hotelsFor, inr } from "@/lib/data";
 import { PLACES, findPlace, type Pt } from "@/lib/places";
+import { usePlace, type PlaceInfo } from "@/lib/place";
 import { average } from "@/lib/trip";
 import dynamic from "next/dynamic";
 import type { Mark, MapStop } from "./TripMap";
@@ -15,16 +16,26 @@ export const TripMap = dynamic(() => import("./TripMap"), { ssr: false, loading:
 
 const PARTS = [["stay", "Stay", "#2f4a3a"], ["travel", "Return travel", "#6f8f7a"], ["food", "Meals", "#a4522c"], ["local", "Local transport", "#b8a27a"], ["activities", "Activities", "#c99a5b"], ["buffer", "Buffer (10% of daily spend)", "#9aa39c"]] as const;
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Map popover for the hotel pin: the same photo and record as the hotel cards.
+function hotelPopup(h: Hotel, real?: PlaceInfo | null) {
+  if (!real) return `<b>${esc(h.name)}</b><br><img src="${esc(h.photo)}" alt="" style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px"><small>${esc(h.photoNote)} · sample hotel, approximate area</small>`;
+  const photo = real.photo ? `<img src="${esc(real.photo.url)}" alt="${esc(real.name)}" referrerpolicy="no-referrer" style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px"><small>Photo: ${real.photo.authors.map((a) => `<a href="${esc(a.uri)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>`).join(", ")} · Google Maps</small><br>` : "<small>Photo unavailable</small><br>";
+  return `<b>${esc(real.name)}</b>${photo}<small>${esc(real.address)} · Google Maps · <a href="${esc(real.mapsUri)}" target="_blank" rel="noopener noreferrer">View listing</a></small>`;
+}
+
 // Pins only for checked coordinates (lib/places.ts); the rest stay in the lists without one.
 // `centre` is a looked-up point for a custom destination (no catalogue coordinates).
-export function mapStops(plan: Plan, dest: Destination, hotel: Hotel, centre?: Pt | null) {
-  const places = PLACES[dest.id], hotelPt = places?.areas[hotel.area], arrival = places?.arrival;
+export function mapStops(plan: Plan, dest: Destination, hotel: Hotel, centre?: Pt | null, real?: PlaceInfo | null) {
+  const places = PLACES[dest.id], arrival = places?.arrival;
+  // A real hotel sits at its own Google location; a sample hotel at its area's checked point.
+  const hotelPt: Pt | undefined = real ? { lat: real.lat, lng: real.lng, place: real.name, osm: "" } : hotel.placeId ? undefined : places?.areas[hotel.area];
   const stops: MapStop[] = [];
   plan.days.forEach((d) => d.slots.forEach((x, i) => { const p = places?.stops[x.title]; if (p) stops.push({ key: `slot-${d.n}-${i}`, n: stops.length + 1, day: d.n, title: x.title, place: p.place, lat: p.lat, lng: p.lng }); }));
   const last = plan.days.length;
   // Fixed markers for a day (0 = all days). The arrival point only shows on the first and last day.
   const marks = (day: number): Mark[] => [
-    ...(hotelPt ? [{ key: "hotel", text: "H", cls: "trip-pin-hotel", title: `Hotel area: ${hotelPt.place} (approximate; ${hotel.name} is sample data)`, lat: hotelPt.lat, lng: hotelPt.lng }] : []),
+    ...(hotelPt ? [{ key: "hotel", text: "H", cls: "trip-pin-hotel", title: real ? `Hotel: ${real.name}` : `Hotel area: ${hotelPt.place} (approximate; ${hotel.name} is sample data)`, lat: hotelPt.lat, lng: hotelPt.lng, popup: hotelPopup(hotel, real) }] : []),
     ...(arrival && (day === 1 || day === last) ? [{ key: "arrival", text: "✈", cls: "trip-pin-arrival", title: `Suggested arrival point: ${arrival.place}`, lat: arrival.lat, lng: arrival.lng }] : []),
     ...(!places && centre ? [{ key: "centre", text: "•", cls: "trip-pin-centre", title: `${dest.name}: approximate location (${centre.place})`, lat: centre.lat, lng: centre.lng }] : []),
   ];
@@ -47,7 +58,7 @@ export function CostBreakdown({ plan, hotel }: { plan: Plan; hotel: Hotel }) {
         {PARTS.map(([k, l, c]) => <li key={k} className="flex justify-between gap-4"><span><span className="mr-2 inline-block size-3 rounded-full" style={{ background: c }} />{l}{note[k] && <span className="text-sm text-muted"> · {note[k]}</span>}</span><span className="tabular-nums">{inr(b[k])}</span></li>)}
         <li className="flex justify-between gap-4 border-t border-cream/20 pt-2 font-bold"><span>Total</span><span className="tabular-nums">{inr(plan.total)}</span></li>
       </ul>
-      <p className="mt-2 text-xs text-muted">{hotel.name} at {inr(hotel.rate)}/night. Sample prices; not live rates or availability.</p>
+      <p className="mt-2 text-xs text-muted">{hotel.placeId ? <>Stay uses a planning estimate of {inr(hotel.rate)} per room-night for a {hotel.tier} hotel, not {hotel.name}&apos;s actual price.</> : <>{hotel.name} at {inr(hotel.rate)}/night. Sample prices.</>} Not live rates or availability.</p>
     </section>
   );
 }
@@ -121,6 +132,8 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
   const [active, setActive] = useState("");
   const [list, setList] = useState(false);
   const [three, setThree] = useState(false);
+  const [sat, setSat] = useState(false); // base layer: regular map by default
+  const satFailed = () => { setSat(false); setNote("Satellite imagery didn't load, so the regular map is shown."); };
   const [note, setNote] = useState("");
   const [centre, setCentre] = useState<Pt | null | undefined>(dest.id === "custom" ? undefined : null); // undefined = looking up
   useEffect(() => {
@@ -129,7 +142,8 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
     findPlace(dest.name).then((p) => { if (alive) setCentre(p); });
     return () => { alive = false; };
   }, [dest.id, dest.name]);
-  const { stops, hotelPt, arrival, marks, has: hasMap } = mapStops(plan, dest, hotel, centre);
+  const real = usePlace(hotel.placeId);
+  const { stops, hotelPt, arrival, marks, has: hasMap } = mapStops(plan, dest, hotel, centre, real);
   const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;
   const mapView = hasMap && !list;
   const d = plan.days.find((x) => x.n === day) ?? plan.days[0];
@@ -159,6 +173,11 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
             {plan.days.map((x) => <button key={x.n} type="button" aria-pressed={mapView && day === x.n} onClick={() => { setDay(x.n); setActive(""); setList(false); }} className={btn(mapView && day === x.n)}>Day {x.n}</button>)}
           </div>
           <div className="flex gap-2">
+            {mapView && (
+              <div role="group" aria-label="Base map" className="flex overflow-hidden rounded-full border border-cream/25 text-sm">
+                {(["Map", "Satellite"] as const).map((b) => <button key={b} type="button" aria-pressed={sat === (b === "Satellite")} onClick={() => { setSat(b === "Satellite"); setNote(""); }} className={`px-3 py-1 ${sat === (b === "Satellite") ? "btn-sun" : ""}`}>{b}</button>)}
+              </div>
+            )}
             {mapView && <button type="button" aria-pressed={three} onClick={() => { setThree((t) => !t); setNote(""); }} className={btn(three)} title="3D terrain (needs WebGL)">3D terrain</button>}
             <button type="button" onClick={() => setList((l) => !l)} className={btn(false)}>{list ? "Map view" : "List view"}</button>
           </div>
@@ -168,8 +187,8 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
         <section aria-label="Trip map" className="no-print">
           <div className="relative lg:h-[34rem]">
             <div className="h-80 overflow-hidden rounded-xl border border-cream/15 sm:h-[26rem] lg:h-full">
-              {three ? <Terrain3D marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} onFail={() => { setThree(false); setNote("3D terrain isn't available on this device, so the 2D map is shown."); }} />
-                : <TripMap marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} className="h-full border-0" />}
+              {three ? <Terrain3D marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} satellite={sat} onSatelliteFail={satFailed} onFail={() => { setThree(false); setNote("3D terrain isn't available on this device, so the 2D map is shown."); }} />
+                : <TripMap marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} satellite={sat} onSatelliteFail={satFailed} className="h-full border-0" />}
             </div>
             <div data-map-panel className="glass mt-3 rounded-xl p-4 lg:absolute lg:right-3 lg:top-3 lg:z-[500] lg:mt-0 lg:max-h-[calc(100%-1.5rem)] lg:w-[22rem] lg:overflow-y-auto lg:shadow-lg">
               <DayPanel d={d} last={plan.days.length} stops={stops} hotelPt={hotelPt} arrival={arrival} active={active} onPick={pick} />
@@ -194,7 +213,7 @@ export default function Itinerary({ trip, update, go, remote }: StepProps) {
   const [m, setM] = useState(0);
   const [edit, setEdit] = useState("");
   const dest = findDestination(trip.dest), hotels = hotelsFor(dest);
-  const hotel = hotels.find((h) => h.id === trip.hotel) ?? hotels[0];
+  const hotel = findHotel(dest, trip.hotel);
   const budget = solo ? soloCap(trip, remote) : remote ? remote.view.budget.average ?? 0 : average(trip);
   const local = generatePlan(dest, hotel, budget, trip.prefs, trip.days, trip.members.length);
   const plan = remote ? saved : local; // connected: generated and saved by the API

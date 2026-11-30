@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { generatePlan } from "@/lib/ai";
 import { copyText, encode, fmtDate, Shared } from "@/lib/share";
-import { findDestination, hotelsFor, inr } from "@/lib/data";
+import { findDestination, findHotel, hotelsFor, inr } from "@/lib/data";
 import { average } from "@/lib/trip";
 import { Btn } from "../fx";
 import { Heading, StepProps, soloCap } from "./steps";
@@ -12,7 +12,7 @@ export default function Share({ trip, go, remote }: StepProps) {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const dest = findDestination(trip.dest);
-  const hotel = hotelsFor(dest).find((h) => h.id === trip.hotel) ?? hotelsFor(dest)[0];
+  const hotel = findHotel(dest, trip.hotel);
   // Deliberately no per-member budgets or names: only the group average (once it may be shown) and a head count.
   const b = remote ? remote.view.budget.average ?? 0 : average(trip);
   const s: Shared = { n: trip.name, d: dest.name, h: hotel.id, p: trip.prefs, k: trip.days, b, m: trip.members.length, s: trip.start };

@@ -1,3 +1,5 @@
+import { REAL_HOTELS, type Tier } from "./realHotels.ts";
+
 // Editable catalogue. All money is an indicative INR estimate per person, never a live price.
 export type Tag = "beach" | "mountains" | "food" | "culture" | "nature" | "adventure" | "nightlife" | "relax";
 export const TAGS: Tag[] = ["beach", "mountains", "food", "culture", "nature", "adventure", "nightlife", "relax"];
@@ -14,7 +16,9 @@ export type Destination = {
 };
 // No real property photos are licensed, so every hotel shows a representative photo of its type (never a landscape).
 export type HotelKind = "city" | "boutique" | "hostel" | "resort" | "heritage" | "lodge" | "villa";
-export type Hotel = { id: string; name: string; rate: number; rating: number; area: string; perks: string[]; photo: string; photoNote: string };
+// Sample hotels carry a made-up rating and rate. Real ones (placeId set) carry neither: their `rate` is only a planning
+// estimate for the tier, and name, address and photo come live from Google Places.
+export type Hotel = { id: string; name: string; rate: number; rating?: number; area: string; perks: string[]; photo: string; photoNote: string; placeId?: string; tier?: Tier };
 
 export const COST_INCLUDES = "Return economy travel from a major Indian city, mid-range twin-share stay, meals, local transport and a few paid activities.";
 export const COST_EXCLUDES = "Visas, insurance, shopping, peak-season surcharges and travel from smaller cities.";
@@ -107,7 +111,17 @@ export const findDestination = (name: string): Destination => {
   return DESTINATIONS.find((d) => d.name.toLowerCase() === n.toLowerCase() || d.id === n.toLowerCase()) ??
     D("custom", n || "Your destination", "", "Your own pick", "mix", [], ALL, [3, 6], 6000, 6000, 1800, genericActs(n || "town"), "/img/dest/custom.jpg");
 };
-export const hotelsFor = (d: Destination) => HOTELS[d.id] ?? genericHotels(d.name, d.perDay);
+// Planning estimate per room-night by tier, scaled like the sample hotels by the destination's daily cost.
+const TIER_RATE: Record<Tier, number> = { budget: 1500, mid: 4000, upscale: 7000, luxury: 12000 };
+const real = (d: Destination): Hotel[] | undefined => REAL_HOTELS[d.id]?.map((h) => ({
+  id: h.id, name: h.name, area: h.area, placeId: h.placeId, tier: h.tier, perks: [], photo: "", photoNote: "",
+  rate: Math.round((TIER_RATE[h.tier] * d.perDay) / 5000 / 100) * 100,
+}));
+const samples = (d: Destination) => HOTELS[d.id] ?? genericHotels(d.name, d.perDay);
+export const hotelsFor = (d: Destination) => real(d) ?? samples(d);
+// Saved trips may still point at a sample hotel that real properties replaced: keep resolving it.
+export const findHotel = (d: Destination, id: string) => hotelsFor(d).find((h) => h.id === id) ?? samples(d).find((h) => h.id === id) ?? hotelsFor(d)[0];
+export const PLACE_IDS = new Set(Object.values(REAL_HOTELS).flat().map((h) => h.placeId));
 export const hasSampleHotels = (d: Destination) => !HOTELS[d.id];
 export const estimate = (d: Destination, days: number) => d.transport + d.perDay * days;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

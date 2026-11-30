@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { APP_NAME, GROUP_HREF, HERO_PHOTO, SOLO_HREF } from "@/lib/config";
 import { generatePlan } from "@/lib/ai";
-import { findDestination, estimate, hotelsFor, inr, seasonLabel } from "@/lib/data";
+import { HOTELS, findDestination, estimate, inr, seasonLabel } from "@/lib/data";
 import { Reveal } from "./fx";
 import credits from "@/lib/photo-credits.json";
 import Preview from "./Preview";
@@ -45,7 +45,7 @@ export function Hero() {
 
 // Compact sample under the hero: the real planner's output for Manali, 4 days, solo, ₹30,000 cap.
 function SampleStrip() {
-  const dest = findDestination("manali"), plan = generatePlan(dest, hotelsFor(dest)[0], 30000, ["mountains", "adventure"], 4, 1);
+  const dest = findDestination("manali"), plan = generatePlan(dest, HOTELS.manali[0], 30000, ["mountains", "adventure"], 4, 1);
   return (
     <div className="mx-auto max-w-6xl px-5 pb-14 sm:px-8">
       <div className="glass rounded-2xl p-5 sm:p-6">

@@ -1,6 +1,6 @@
 // Self-check for ranking and planning: `npm test`.
 import assert from "node:assert/strict";
-import { DESTINATIONS, findDestination, hotelsFor, seasonLabel } from "./data.ts";
+import { DESTINATIONS, HOTELS, findDestination, findHotel, hotelsFor, seasonLabel } from "./data.ts";
 import { DEFAULT_ANSWERS, rank } from "./discover.ts";
 import { alternatives, generatePlan } from "./ai.ts";
 import { PLACES } from "./places.ts";
@@ -44,7 +44,7 @@ assert.equal(seasonLabel(findDestination("Manali")), "Dec – Mar, May – Jun")
 assert.equal(seasonLabel(findDestination("Singapore")), "All year");
 
 // Manali at a ₹30,000 cap (the reported case): keep Snowpeak and 5 days, trim flexible spend, fit.
-const manali = findDestination("Manali"), [snow, , , hostel] = hotelsFor(manali);
+const manali = findDestination("Manali"), [snow, , , hostel] = HOTELS.manali; // planner maths on the fixed sample rates
 const loose = generatePlan(manali, snow, 0, ["food"], 5, 1);
 assert.equal(loose.breakdown.stay, 4200 * 4, "solo pays the room rate × 4 nights, once");
 const fit = generatePlan(manali, snow, 30000, ["food"], 5, 1);
@@ -68,10 +68,14 @@ for (const d of DESTINATIONS) {
   const stops = Object.entries(p.stops);
   assert.ok(stops.length > 0, `${d.name} has mapped stops`);
   for (const [t, pt] of stops) { assert.ok(d.activities.some((x) => x.title === t), `${d.name}: "${t}" is a real activity`); assert.ok(near(pt, p.arrival!), `${d.name}: ${t} is near the trip`); assert.match(pt.osm, /^(node|way|relation)\/\d+$/); }
-  for (const a of Object.keys(p.areas)) assert.ok(hotelsFor(d).some((h) => h.area === a), `${d.name}: area ${a} has a hotel`);
+  for (const a of Object.keys(p.areas)) assert.ok((HOTELS[d.id] ?? []).some((h) => h.area === a), `${d.name}: area ${a} has a sample hotel`);
   pins += stops.length;
   // Hotel photos: distinct within the deck, never the destination photo, and the file exists.
-  const photos = hotelsFor(d).map((h) => h.photo);
+  const hs = hotelsFor(d), real = hs.filter((h) => h.placeId), photos = hs.filter((h) => !h.placeId).map((h) => h.photo);
+  // Real hotels: Google Place ID, no made-up rating, a tier estimate, short ids that fit trips.hotel.
+  assert.ok(real.every((h) => /^[\w-]{20,}$/.test(h.placeId!) && h.rating === undefined && h.rate > 0 && h.id.length <= 8 && !h.photo), `${d.name}: real hotel records`);
+  assert.equal(new Set(hs.map((h) => h.placeId ?? h.id)).size, hs.length, `${d.name}: no duplicate property`);
+  // Sample hotels: distinct representative photos that exist, never the destination photo.
   assert.equal(new Set(photos).size, photos.length, `${d.name}: no repeated hotel photo`);
   assert.ok(photos.every((x) => x !== d.photo && existsSync(new URL(`../public${x}`, import.meta.url))), `${d.name}: hotel photos are hotel images`);
 }
@@ -81,4 +85,9 @@ console.log(`maps: ${DESTINATIONS.length}/${DESTINATIONS.length} places mapped, 
 const three = generatePlan(manali, snow, 0, [], 4, 3);
 assert.deepEqual([three.rooms, three.travellers], [2, 3]); assert.equal(three.breakdown.stay, Math.round((4200 * 3 * 2) / 3));
 assert.equal(generatePlan(manali, snow, 0, [], 4, 2).breakdown.stay, 4200 * 3 / 2);
-console.log("ok: maps, photos, rooms");
+// Saved trips that point at a sample hotel replaced by real ones still resolve to it.
+const kerala = findDestination("Kerala Backwaters");
+assert.ok(hotelsFor(kerala).every((h) => h.placeId), "Kerala uses real hotels");
+assert.equal(findHotel(kerala, "x1").name, "Kerala Backwaters Grand Hotel", "old saved hotel id still resolves");
+console.log(`real hotels: ${DESTINATIONS.filter((d) => hotelsFor(d)[0].placeId).length} destinations`);
+console.log("ok: maps, photos, rooms, real hotels");
