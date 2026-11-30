@@ -25,7 +25,8 @@ const fail = (status: number, msg: string): never => { throw new HttpError(statu
 const must = <T>(r: { data: T; error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); return r.data; };
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const int = (v: unknown, lo: number, hi: number) => (Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : fail(400, `Expected a whole number from ${lo} to ${hi}.`));
-const nameOf = (u: User, v: unknown) => str(v, 40) || str(u.user_metadata?.name, 40) || (u.email ?? "Traveller").split("@")[0].slice(0, 40);
+// Name shown to the group: the one the user set in their profile, else what the sign-in screen sent, else Google's name.
+const nameOf = (u: User, v: unknown) => str(u.user_metadata?.display_name, 40) || str(v, 40) || str(u.user_metadata?.name, 40) || (u.email ?? "Traveller").split("@")[0].slice(0, 40);
 
 const app = express();
 app.disable("x-powered-by");
@@ -115,6 +116,14 @@ app.post("/api/invites/:code/join", async (req, res) => {
 });
 
 app.get("/api/trips/:id", load(), (_req, res) => send(res));
+
+// Profile: the signed-in user renames themselves in every trip they belong to (the browser saves it to their account too).
+app.patch("/api/me", async (req, res) => {
+  const user = res.locals.user as User, name = str(req.body?.name, 40);
+  if (!name) fail(400, "Name can't be empty.");
+  must(await admin!.from("trip_members").update({ display_name: name }).eq("user_id", user.id));
+  res.json({ name });
+});
 
 // Host-only trip edits, except that any member may move a matched group on from Hotel to Budget.
 // Every field is checked against the catalogue or a range.

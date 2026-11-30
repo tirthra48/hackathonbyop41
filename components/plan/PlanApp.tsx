@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { APP_NAME, GROUP_HREF, SOLO_HREF } from "@/lib/config";
 import { CONNECTED, api, supabase, toTrip, useRemoteTrip, useSession, type Remote, type View } from "@/lib/remote";
 import { Step, useTrip } from "@/lib/trip";
@@ -18,16 +19,74 @@ const store = { get: (k: string) => { try { return localStorage.getItem(k) ?? ""
 
 function Header({ onReset }: { onReset?: () => void }) {
   const session = useSession();
-  // Guests have no email to sign back in with, so warn before they lose their trips.
-  const signOut = () => { if (!session?.user.is_anonymous || confirm("You're a guest. Signing out means you can't get back to your trips. Sign out anyway?")) supabase?.auth.signOut(); };
   return (
     <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
       <Link href="/" className="font-serif text-2xl">{APP_NAME}</Link>
       <div className="flex items-center gap-4 text-sm">
         {onReset && <button className="text-muted underline" onClick={onReset}>Start over</button>}
-        {session && <button className="text-muted underline" onClick={signOut}>{session.user.is_anonymous ? "Guest · Sign out" : "Sign out"}</button>}
+        {session && <Profile session={session} />}
       </div>
     </header>
+  );
+}
+
+// Round profile button (Google photo, else initials) with a small panel: edit the name the group sees, see how
+// you're signed in, sign out. The name is saved to the account (display_name, which Google sign-in never overwrites)
+// and to every trip you're in.
+function Profile({ session }: { session: Session }) {
+  const u = session.user, meta = u.user_metadata ?? {}, guest = !!u.is_anonymous;
+  const current = String(meta.display_name || meta.name || meta.full_name || u.email?.split("@")[0] || "Traveller");
+  const photo = guest ? "" : String(meta.avatar_url || meta.picture || "");
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(current);
+  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false); };
+    addEventListener("pointerdown", away); addEventListener("keydown", away);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", away); };
+  }, [open]);
+  const initials = current.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = name.trim().slice(0, 40);
+    if (!n || n === current) return;
+    setState("saving");
+    try {
+      await api("/api/me", { method: "PATCH", body: JSON.stringify({ name: n }) });
+      const { error } = await supabase!.auth.updateUser({ data: { display_name: n } });
+      if (error) throw error;
+      store.set(NAME_KEY, n);
+      setState("saved");
+    } catch { setState("error"); }
+  };
+  // Guests have no account to sign back in with, so warn before they lose their trips.
+  const signOut = () => { if (!guest || confirm("You're a guest. Signing out means you can't get back to your trips. Sign out anyway?")) supabase?.auth.signOut(); };
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Profile: ${current}`} onClick={() => { setOpen((o) => !o); setName(current); setState(""); }}
+        className="grid size-9 place-items-center overflow-hidden rounded-full bg-forest text-sm font-semibold text-white ring-2 ring-cream/10 hover:ring-sun/50">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {photo ? <img src={photo} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : initials}
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Your profile" className="glass absolute right-0 z-[1000] mt-2 w-72 rounded-2xl p-4 shadow-lg">
+          <p className="font-semibold">{current}</p>
+          <p className="text-xs text-muted">{guest ? "Guest on this browser" : `Signed in with Google${u.email ? ` · ${u.email}` : ""}`}</p>
+          <form onSubmit={save} className="mt-4">
+            <label className="block text-sm">Name shown to the group
+              <input value={name} maxLength={40} autoFocus onChange={(e) => { setName(e.target.value); setState(""); }} autoComplete="name"
+                className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-3 py-2" /></label>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span role="status" className={`text-xs ${state === "error" ? "text-rose" : "text-muted"}`}>{state === "saving" ? "Saving…" : state === "saved" ? "Saved. Your group sees it within a few seconds." : state === "error" ? "Couldn't save. Try again." : ""}</span>
+              <Btn type="submit" className="!px-4 !py-1.5 text-sm" disabled={!name.trim() || name.trim() === current || state === "saving"}>Save</Btn>
+            </div>
+          </form>
+          <button type="button" onClick={signOut} className="mt-4 w-full rounded-full border border-cream/25 py-2 text-sm hover:bg-cream/5">Sign out</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -126,7 +185,7 @@ function SignIn({ joining }: { joining: boolean }) {
     if (!name.trim()) { setErr("Add your name so the group knows who you are."); return; }
     store.set(NAME_KEY, name.trim());
     setBusy("guest"); setErr("");
-    const { error } = await supabase!.auth.signInAnonymously({ options: { data: { name: name.trim() } } });
+    const { error } = await supabase!.auth.signInAnonymously({ options: { data: { name: name.trim(), display_name: name.trim() } } });
     if (error) { setErr(`Guest sign-in isn't available right now (${error.message}). Try Google instead.`); setBusy(""); }
   };
   return (
