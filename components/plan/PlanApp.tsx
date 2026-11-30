@@ -111,46 +111,48 @@ function RemoteTrip({ id }: { id: string }) {
 
 function SignIn({ joining }: { joining: boolean }) {
   const [name, setName] = useState(store.get(NAME_KEY));
-  const [email, setEmail] = useState("");
-  const [state, setState] = useState<"" | "sending" | "sent">("");
+  const [busy, setBusy] = useState<"" | "google" | "guest">("");
   const [err, setErr] = useState("");
-  const named = () => { if (!name.trim()) { setErr("Add your name so the group knows who you are."); return false; } store.set(NAME_KEY, name.trim()); return true; };
-  const send = async (e: React.FormEvent) => {
+  // 1. Google: saved to the Google account, so trips open on any device. Google returns here (this exact URL, with any
+  //    invite code) and Supabase finishes the sign-in; the name shown to the group comes from the Google profile.
+  const google = async () => {
+    setBusy("google"); setErr("");
+    const { error } = await supabase!.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href } });
+    if (error) { setErr(`Google sign-in isn't available right now (${error.message}). You can continue as a guest.`); setBusy(""); }
+  };
+  // 2. Guest = an anonymous Supabase account: trips, invites and votes all work, tied to this browser only.
+  const guest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!named()) return;
-    setState("sending"); setErr("");
-    // The link brings them back to this exact URL (including any invite code).
-    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.href, data: { name: name.trim() } } });
-    if (error) { setErr(error.message); setState(""); } else setState("sent");
-  };
-  // Guest = an anonymous Supabase account: trips, invites and votes all work, tied to this browser only.
-  const guest = async () => {
-    if (!named()) return;
-    setState("sending"); setErr("");
+    if (!name.trim()) { setErr("Add your name so the group knows who you are."); return; }
+    store.set(NAME_KEY, name.trim());
+    setBusy("guest"); setErr("");
     const { error } = await supabase!.auth.signInAnonymously({ options: { data: { name: name.trim() } } });
-    if (error) { setErr(`Guest sign-in isn't available right now (${error.message}). Use the email link instead.`); setState(""); }
+    if (error) { setErr(`Guest sign-in isn't available right now (${error.message}). Try Google instead.`); setBusy(""); }
   };
-  const field = "mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3";
   return (
     <main id="main" className="mx-auto max-w-md px-5 py-12">
       <h1 className="font-serif text-4xl">{joining ? "Join the trip" : "Start your trip"}</h1>
-      <p className="mt-2 text-muted">Continue as a guest, or add your email to get back to this trip from any device.</p>
-      {state === "sent" ? <p role="status" className="glass mt-6 rounded-xl p-5">Check <b>{email}</b> for your sign-in link. Open it on this device.</p> : (
-        <div className="mt-6 space-y-5">
-          <label className="block text-sm">Your name (shown to the group)
-            <input required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className={field} /></label>
-          <div>
-            <Btn type="button" className="w-full" disabled={state === "sending"} onClick={guest}>{state === "sending" ? "Please wait…" : "Continue as guest"}</Btn>
-            <p className="mt-2 text-xs text-muted">No email needed. Your trip is kept in this browser; clearing site data or signing out loses access.</p>
-          </div>
-          <form onSubmit={send} className="space-y-3 border-t border-cream/15 pt-5">
-            <label className="block text-sm">Email (optional, to save your trip)
-              <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className={field} /></label>
-            <Btn type="submit" kind="ghost" disabled={state === "sending"}>Email me a sign-in link</Btn>
-          </form>
-          {err && <p role="alert" className="text-sm text-rose">{err}</p>}
-        </div>
-      )}
+      <p className="mt-2 text-muted">Sign in with Google to keep your trips on every device, or continue as a guest on this one.</p>
+      <div className="mt-8 space-y-6">
+        <section aria-labelledby="opt-google">
+          <h2 id="opt-google" className="text-sm font-semibold uppercase tracking-widest text-muted">Option 1 · Recommended</h2>
+          <button type="button" onClick={google} disabled={!!busy}
+            className="mt-2 flex w-full items-center justify-center gap-3 rounded-full border border-cream/30 bg-white px-6 py-3 font-semibold text-[#1f1f1f] transition-colors hover:bg-[#f2f2f2] disabled:opacity-50">
+            <svg aria-hidden viewBox="0 0 48 48" className="size-5"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
+            {busy === "google" ? "Opening Google…" : "Sign in with Google"}
+          </button>
+          <p className="mt-2 text-xs text-muted">Google shares your name and email address with Wandrly. Only your name is shown to the group, and we never post anything.</p>
+        </section>
+        <div className="flex items-center gap-3 text-sm text-muted" aria-hidden><span className="h-px flex-1 bg-cream/15" />or<span className="h-px flex-1 bg-cream/15" /></div>
+        <form onSubmit={guest} aria-labelledby="opt-guest">
+          <h2 id="opt-guest" className="text-sm font-semibold uppercase tracking-widest text-muted">Option 2 · No account</h2>
+          <label className="mt-2 block text-sm">Your name (shown to the group)
+            <input maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3" /></label>
+          <Btn type="submit" kind="ghost" className="mt-3 w-full" disabled={!!busy}>{busy === "guest" ? "Please wait…" : "Continue as guest"}</Btn>
+          <p className="mt-2 text-xs text-muted">Your trip stays in this browser. Clearing site data or signing out loses access.</p>
+        </form>
+        {err && <p role="alert" className="text-sm text-rose">{err}</p>}
+      </div>
     </main>
   );
 }

@@ -27,7 +27,7 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 
 1. Create a Supabase project.
 2. Apply the three migrations in `supabase/migrations/`, in order: `20261129000000_init.sql`, `20261129000100_api_grants.sql` (new Supabase projects need this grant for the API), then `20261130000000_hotel_match.sql` (group hotel match). The API's hotel votes need the last one, so apply it before deploying this API version. Paste each into **SQL Editor → Run**, or use `npx supabase link --project-ref <ref>` and then `npx supabase db push`.
-3. **Authentication → Sign In / Providers:** keep **Email** enabled (optional magic-link sign-in) and turn on **Allow anonymous sign-ins** (powers "Continue as guest"). Before a public launch, also enable CAPTCHA there so bots cannot mass-create guest accounts.
+3. **Authentication → Sign In / Providers:** enable **Google** (paste the OAuth client ID and secret from Google Cloud; that client's redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback` and its JavaScript origins are the site URLs) and turn on **Allow anonymous sign-ins** (powers "Continue as guest"). The sign-in screen offers exactly these two. Before a public launch, also enable CAPTCHA there so bots cannot mass-create guest accounts.
 4. **Authentication → URL Configuration:** set Site URL to `http://localhost:3000`. Add redirect URLs `http://localhost:3000/**` and `http://<your-LAN-IP>:3000/**`.
 5. **Project Settings → API keys:** copy the values into the env files.
 
@@ -44,8 +44,6 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 
 Start from `.env.example` and `server/.env.example`. Real `.env*` files are git-ignored. Restart `npm run dev` after changing `.env.local`.
 
-Supabase's built-in email sender only allows a few emails per hour. Add custom SMTP for heavier testing.
-
 ### How privacy is enforced
 
 - The API validates every request's Supabase access token, then checks membership and host-only actions.
@@ -60,13 +58,13 @@ The website and the API are two Vercel projects from this same repo. The website
 
 1. **API project:** Add New → Project → this repo → **Root Directory `server`** (keep "Include files outside the Root Directory" on, the API uses `lib/`). Vercel detects Express from `server/index.ts`, which exports the app. Environment variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, optional `ANTHROPIC_API_KEY`. Deploy, then open `https://<api-project>.vercel.app/api/health`; it should show `"supabase":true`.
 2. **Website project:** Settings → Environment Variables → `API_URL` = the API project's URL (no trailing slash), plus `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. **Redeploy**: the `/api` forwarding is fixed at build time.
-3. **Supabase:** Authentication → URL Configuration → add the website URL to Redirect URLs (`https://<site>.vercel.app/**`) so email sign-in links work.
+3. **Supabase:** Authentication → URL Configuration → add the website URL to Redirect URLs (`https://<site>.vercel.app/**`) so Google sign-in can return to the site.
 
 ## Test invites from a second device
 
 1. Put both devices on the same Wi-Fi. Run both services and open the web app **via the LAN address** that `npm run dev` prints (e.g. `http://192.168.1.20:3000`), not `localhost`, because invite links use the address you're on.
-2. On device A: **Group → sign in** (magic link) → copy or WhatsApp the invite link.
-3. On device B: open the link → sign in with a different email → open the magic link **on device B** → you join the same trip. Device A sees the new member within about 3 seconds (polling).
+2. On device A: **Group → Sign in with Google** (or continue as a guest) → copy or WhatsApp the invite link.
+3. On device B: open the link → sign in with a different Google account (or as a guest) → you join the same trip. Device A sees the new member within about 3 seconds (polling).
 
 If Windows asks, allow Node through the firewall on private networks.
 
