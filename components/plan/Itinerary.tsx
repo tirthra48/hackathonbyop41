@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { alternatives, generatePlan, hotelPoint, km, travelText, type Plan } from "@/lib/ai";
+import { LOGISTICS, alternatives, generatePlan, hotelPoint, km, travelText, type Plan } from "@/lib/ai";
 import { STOP_PHOTOS } from "@/lib/stopPhotos";
 import { Destination, Hotel, TAGS, Tag, findDestination, findHotel, hotelsFor, inr } from "@/lib/data";
 import { PLACES, findPlace, type Pt } from "@/lib/places";
 import { usePlace, type PlaceInfo } from "@/lib/place";
 import { average } from "@/lib/trip";
 import dynamic from "next/dynamic";
-import type { Mark, MapStop } from "./TripMap";
+import { SAT, type Mark, type MapStop } from "./TripMap";
 import { Btn } from "../fx";
 import { Waiting } from "./Discover";
 import { Heading, StepProps, soloCap } from "./steps";
@@ -98,21 +98,26 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
 
 
 // Compact panel for one day: arrival point, hotel and stops in plan order, with straight-line transfer estimates between mapped points.
-type Row = { key: string; time: string; title: string; cost: string; suggested?: boolean; stop?: MapStop; pt?: { lat: number; lng: number }; mark: string };
+type Row = { key: string; time: string; title: string; cost: string; suggested?: boolean; stop?: MapStop; pt?: { lat: number; lng: number }; mark: string; transfer?: boolean };
 function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Plan["days"][number]; last: number; stops: MapStop[]; hotelPt?: Pt; arrival?: Pt; active: string; onPick: (s: MapStop) => void }) {
   const travel = "In travel cost";
   const sightseeing = !!hotelPt && d.slots.some((_, i) => stops.some((s) => s.key === `slot-${d.n}-${i}`));
+  // Plans made before arrival/transfer rows existed get them added here; newer plans carry them as slots.
+  const old = !d.slots.some((x) => /^(Arrive (at|in)|Depart from)/.test(x.title));
   const rows: Row[] = [
-    ...(arrival && d.n === 1 ? [{ key: "arrive", time: "Arrival", title: `Suggested arrival point: ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
+    ...(old && arrival && d.n === 1 ? [{ key: "arrive", time: "Arrival", title: `Suggested arrival point: ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
     // Sightseeing days start and end at the hotel, so both transfers show.
     ...(sightseeing && d.n !== 1 ? [{ key: "from", time: "Start", title: "From the hotel", cost: "", pt: hotelPt, mark: "H" }] : []),
     ...d.slots.map((x, i) => {
-      const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key), atHotel = /^(Arrive|Check out)/.test(x.title);
-      return { key, time: x.time, title: x.title, cost: x.cost ? inr(x.cost) : "Free", suggested: x.suggested, stop, pt: atHotel ? hotelPt : stop, mark: atHotel && hotelPt ? "H" : stop ? String(stop.n) : "" };
+      const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key);
+      const atAirport = /^(Arrive at|Depart from)/.test(x.title) && arrival, atHotel = /^(Arrive & check in|Check in|Settle in|Check out)/.test(x.title);
+      const pt = atAirport ? arrival : atHotel ? hotelPt : stop;
+      return { key, time: x.time, title: x.title, cost: atAirport ? travel : LOGISTICS.test(x.title) ? "" : x.cost ? inr(x.cost) : "Free", suggested: x.suggested, stop, pt, transfer: x.title.startsWith("Transfer to"),
+        mark: atAirport ? "✈" : atHotel && hotelPt ? "H" : stop ? String(stop.n) : "" };
     }),
     // Back to the hotel at the end of a sightseeing day, so the return leg is part of the plan.
     ...(sightseeing && d.n !== last ? [{ key: "back", time: "After", title: "Back to the hotel", cost: "", pt: hotelPt, mark: "H" }] : []),
-    ...(arrival && d.n === last ? [{ key: "depart", time: "Departure", title: `Depart via ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
+    ...(old && arrival && d.n === last ? [{ key: "depart", time: "Departure", title: `Depart via ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
   ];
   return (
     <div className="text-sm">
@@ -120,13 +125,15 @@ function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Pla
       {d.travel && <p className="mt-1 text-xs text-muted">{travelText(d.travel)}</p>}
       <ol className="mt-3">
         {rows.map((r, i) => {
-          const prev = rows[i - 1]?.pt, dist = prev && r.pt ? km(prev, r.pt) : null;
+          // A planned transfer row is the connector itself; otherwise show the straight-line hop between mapped rows.
+          if (r.transfer) return <li key={r.key}><p className="my-1 ml-3 border-l-2 border-dashed border-cream/25 py-1 pl-4 text-xs text-muted">{r.title}</p></li>;
+          const prev = rows[i - 1]?.transfer || (LOGISTICS.test(r.title) && LOGISTICS.test(rows[i - 1]?.title ?? "")) ? undefined : rows[i - 1]?.pt, dist = prev && r.pt ? km(prev, r.pt) : null;
           return (
             <li key={r.key}>
               {dist != null && <p className="my-1 ml-3 border-l-2 border-dashed border-cream/25 py-1 pl-4 text-xs text-muted">{dist < 0.5 ? "Same area" : `Suggested transfer · about ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km straight-line (estimate, not a route)`}</p>}
               <button type="button" disabled={!r.stop} onClick={() => r.stop && onPick(r.stop)} className={`flex w-full items-start gap-3 rounded-lg p-1.5 text-left ${r.key === active ? "bg-sun/10" : ""} ${r.stop ? "hover:bg-cream/5" : "cursor-default"}`}>
                 <span className={`trip-pin shrink-0 ${r.mark === "H" ? "trip-pin-hotel" : r.mark === "✈" ? "trip-pin-arrival" : r.mark ? "" : "trip-pin-dim"}`} style={{ width: 24, height: 24, fontSize: 11 }} aria-hidden>{r.mark || "·"}</span>
-                <span className="min-w-0 flex-1"><b className="text-gold">{r.time}</b> · {r.title}{r.suggested && <span className="ml-1 text-xs text-sun">(Suggested)</span>}{!r.pt && <span className="ml-1 text-xs text-muted">(not on map)</span>}</span>
+                <span className="min-w-0 flex-1"><b className="text-gold">{r.time}</b> · {r.title}{r.suggested && <span className="ml-1 text-xs text-sun">(Suggested)</span>}{!r.pt && !LOGISTICS.test(r.title) && <span className="ml-1 text-xs text-muted">(not on map)</span>}</span>
                 <span className="shrink-0 text-right tabular-nums text-muted">{r.cost}</span>
               </button>
             </li>
@@ -147,8 +154,8 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
   const [active, setActive] = useState("");
   const [list, setList] = useState(false);
   const [three, setThree] = useState(false);
-  const [sat, setSat] = useState(false); // base layer: regular map by default
-  const satFailed = () => { setSat(false); setNote("Satellite imagery didn't load, so the regular map is shown."); };
+  const [sat, setSat] = useState(true); // Satellite whenever the map first opens; Street map is one tap away
+  const satFailed = () => { setSat(false); setNote("Satellite imagery couldn't be loaded right now, so the street map is shown. Try Satellite again later."); };
   const [note, setNote] = useState("");
   const [centre, setCentre] = useState<Pt | null | undefined>(dest.id === "custom" ? undefined : null); // undefined = looking up
   useEffect(() => {
@@ -190,7 +197,7 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
           <div className="flex gap-2">
             {mapView && (
               <div role="group" aria-label="Base map" className="flex overflow-hidden rounded-full border border-cream/25 text-sm">
-                {(["Map", "Satellite"] as const).map((b) => <button key={b} type="button" aria-pressed={sat === (b === "Satellite")} onClick={() => { setSat(b === "Satellite"); setNote(""); }} className={`px-3 py-1 ${sat === (b === "Satellite") ? "btn-sun" : ""}`}>{b}</button>)}
+                {(["Street map", "Satellite"] as const).map((b) => <button key={b} type="button" aria-pressed={sat === (b === "Satellite")} onClick={() => { setSat(b === "Satellite"); setNote(""); }} className={`px-3 py-1 ${sat === (b === "Satellite") ? "btn-sun" : ""}`}>{b}</button>)}
               </div>
             )}
             {mapView && <button type="button" aria-pressed={three} onClick={() => { setThree((t) => !t); setNote(""); }} className={btn(three)} title="3D terrain (needs WebGL)">3D terrain</button>}
@@ -209,7 +216,7 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
               <DayPanel d={d} last={plan.days.length} stops={stops} hotelPt={hotelPt} arrival={arrival} active={active} onPick={pick} />
             </div>
           </div>
-          <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan · ✈ suggested arrival point (the usual airport or station; return travel is a cost estimate and nothing is booked) · dashed line = stop order, not directions. No routing data is used, so distances are straight-line estimates. Stops without checked coordinates stay in the list without a pin.{centre && <> The {dest.name} pin is an approximate location from OpenStreetMap.</>}</p>
+          <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan{sat && !SAT.sharp && " · satellite imagery is 10 m resolution, so it blurs when zoomed in close (Street map shows more detail)"} · ✈ suggested arrival point (the usual airport or station; return travel is a cost estimate and nothing is booked) · dashed line = stop order, not directions. No routing data is used, so distances are straight-line estimates. Stops without checked coordinates stay in the list without a pin.{centre && <> The {dest.name} pin is an approximate location from OpenStreetMap.</>}</p>
         </section>
       )}
       <ol className={`space-y-4 ${mapView ? "hidden print:block" : ""}`}>

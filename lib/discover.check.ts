@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { DESTINATIONS, HOTELS, findDestination, findHotel, hotelsFor, seasonLabel } from "./data.ts";
 import { DEFAULT_ANSWERS, rank } from "./discover.ts";
-import { alternatives, generatePlan, km } from "./ai.ts";
+import { alternatives, generatePlan, hotelPoint, km } from "./ai.ts";
 import { PLACES } from "./places.ts";
+import { nextMonthStart } from "./trip.ts";
 import { existsSync } from "node:fs";
 
 assert.ok(DESTINATIONS.length >= 24, "catalogue has at least 24 places");
@@ -109,3 +110,24 @@ assert.equal(day("Jet-ski & parasailing at Baga"), day("Silent-disco night at An
 assert.equal(day("Old Goa churches & Fontainhas walk"), day("Fish-thali crawl in Panjim"), "Old Goa/Fontainhas + Panjim together");
 assert.notEqual(day("Jet-ski & parasailing at Baga"), day("Fish-thali crawl in Panjim"), "north beaches and Panjim on different days");
 console.log("ok: one area per day across", DESTINATIONS.length, "destinations");
+
+// Surprise-me month → start date: next occurrence, local calendar date.
+{
+  const nov = new Date(2026, 10, 30);
+  assert.equal(nextMonthStart(1, nov), "2027-01-01"); assert.equal(nextMonthStart(12, nov), "2026-12-01"); assert.equal(nextMonthStart(11, nov), "2027-11-01");
+}
+
+// Day 1: arrival point → named transfer (with estimate) → check-in → settle in; an outing only near the hotel and never
+// back toward the arrival point. Departure day: check out → transfer → depart. Across the catalogue.
+{
+  const g = generatePlan(findDestination("Goa"), HOTELS.goa[0], 0, [], 5, 1), d1 = g.days[0].slots.map((s) => s.title);
+  assert.match(d1[0], /^Arrive at Goa International Airport/); assert.match(d1[1], /^Transfer to Palm Cove Beach Resort · about \d+ km, roughly \d+ min \(estimate\)/);
+  assert.match(d1[2], /^Check in or drop luggage at Palm Cove Beach Resort/); assert.equal(d1[3], "Settle in and relax");
+  assert.deepEqual(g.days.at(-1)!.slots.slice(1).map((s) => s.title.split(" ·")[0]), ["Check out of Palm Cove Beach Resort", "Transfer to Goa International Airport (Dabolim)", "Depart from Goa International Airport (Dabolim)"]);
+  for (const d of DESTINATIONS) for (const h of [hotelsFor(d)[0], ...(HOTELS[d.id] ?? []).slice(0, 1)]) {
+    const p = generatePlan(d, h, 0, [], 5, 1), P = PLACES[d.id], hp = hotelPoint(d, h), ev = P.stops[p.days[0].slots[4].title];
+    if (ev && hp && P.arrival) assert.ok(km(P.arrival, ev) >= km(P.arrival, hp) - 1, `${d.name}: day-1 outing doesn't double back toward the arrival point`);
+    assert.equal(p.days[0].theme, "Arrival and settling in");
+  }
+  console.log("ok: arrival and departure days");
+}

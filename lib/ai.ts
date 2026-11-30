@@ -44,12 +44,33 @@ const slot = (time: string, a?: A): S => (a ? { time, title: a.title, cost: a.co
 // Arrival evening and departure morning only take a stop near the hotel, so those days stay light.
 // Stops without coordinates are never treated as near anything: they only fill otherwise empty days.
 // Too little location data (e.g. custom places) → fill in preference order, as before.
-function arrange(ranked: A[], hotelPt: Pt | undefined, dayCount: number, arrive: S, leave: S) {
+// Logistics rows (arrival, transfers, check-in/out, rest) aren't sightseeing: no pin of their own, never a day's theme.
+export const LOGISTICS = /^(Arrive|Transfer to|Check in|Settle in|Check out|Depart)/;
+
+function arrange(d: Destination, h: Hotel, ranked: A[], hotelPt: Pt | undefined, dayCount: number) {
+  const arrival = PLACES[d.id]?.arrival;
+  const leg = arrival && hotelPt ? km(arrival, hotelPt) : null; // straight-line arrival ↔ hotel
+  const est = leg == null ? "" : ` · about ${Math.round(leg)} km, roughly ${travelMin(leg)} min (estimate)`;
+  const row = (time: string, title: string): S => ({ time, title, cost: 0 });
+  // Day 1: arrival point → named transfer → check-in or luggage drop → time to settle in, then an optional outing.
+  const firstDay = (outing?: A) => [
+    row("Arrival", arrival ? `Arrive at ${arrival.place} (suggested arrival point)` : `Arrive in ${d.name}`),
+    row("Transfer", `Transfer to ${h.name}${est}`),
+    row("Midday", `Check in or drop luggage at ${h.name}`),
+    row("Afternoon", "Settle in and relax"),
+    slot("Evening", outing),
+  ];
+  // Departure day: at most one light stop on the way, then check-out and the transfer back.
+  const lastDay = (stop?: A) => [
+    slot("Morning", stop),
+    row("Midday", `Check out of ${h.name}`),
+    ...(arrival ? [row("Transfer", `Transfer to ${arrival.place}${est}`), row("Afternoon", `Depart from ${arrival.place}`)] : [row("Afternoon", `Depart from ${d.name}`)]),
+  ];
   const located = ranked.filter((a) => a.pt);
-  if (located.length < 2) {
+  if (located.length < 2) { // too little location data (e.g. custom places): preference order, light first and last days
     const q = [...ranked], pick = (t: string) => slot(t, q.shift());
-    const days = Array.from({ length: dayCount }, (_, i) => (i === 0 ? [arrive, pick("Evening")] : i === dayCount - 1 ? [pick("Morning"), leave] : [pick("Morning"), pick("Evening")]));
-    return { days, left: q };
+    const mid = Array.from({ length: Math.max(0, dayCount - 2) }, () => [pick("Morning"), pick("Evening")]);
+    return { days: [firstDay(), ...mid, lastDay()], left: q };
   }
   const areas: A[][] = [], rest = [...located];
   while (rest.length) { const seed = rest[0], area = rest.filter((a) => km(seed.pt!, a.pt!) <= NEAR); areas.push(area); for (const a of area) rest.splice(rest.indexOf(a), 1); }
@@ -64,9 +85,16 @@ function arrange(ranked: A[], hotelPt: Pt | undefined, dayCount: number, arrive:
     acts.forEach(take);
     mid.push([slot("Morning", acts[0]), slot("Evening", acts[1])]);
   }
-  const nearHotel = () => take(hotelPt ? located.find((a) => !used.has(a) && km(hotelPt, a.pt!) <= NEAR) : undefined);
-  const days = dayCount === 1 ? [[arrive, leave]] : [[arrive, slot("Evening", nearHotel())], ...mid, [slot("Morning", nearHotel()), leave]];
-  return { days, left: ranked.filter((a) => !used.has(a)) };
+  // Closest areas first from the hotel; far areas become later dedicated outings (never the departure day).
+  const away = (day: S[]) => { const p = day.find((x) => x.pt)?.pt; return p && hotelPt ? km(hotelPt, p) : Infinity; };
+  mid.sort((x, y) => away(x) - away(y));
+  // Optional outings only near the hotel and never back toward the arrival point (no doubling back after check-in).
+  const toward = (a: A) => !!arrival && !!hotelPt && km(arrival, a.pt!) < km(arrival, hotelPt) - 1;
+  const near = (ok: (a: A) => boolean) => take(hotelPt ? located.find((a) => !used.has(a) && km(hotelPt, a.pt!) <= NEAR && ok(a)) : undefined);
+  const outing = leg == null || travelMin(leg) <= 90 ? near((a) => !toward(a)) : undefined; // only if the arrival transfer leaves time
+  // Departure morning: a stop that is on the way (not further from the departure point than the hotel).
+  const stop = near((a) => !arrival || !hotelPt || km(arrival, a.pt!) <= km(arrival, hotelPt) + 2);
+  return { days: [firstDay(outing), ...mid, lastDay(stop)], left: ranked.filter((a) => !used.has(a)) };
 }
 // Rates are per room per night; up to 2 travellers share a room, so 3 people take 2 rooms.
 export const occupancy = (travellers: number) => ({ rooms: Math.ceil(Math.max(1, travellers) / 2), people: Math.max(1, travellers) });
@@ -78,7 +106,7 @@ export function generatePlan(d: Destination, h: Hotel, budget: number, prefs: Ta
   const stay = Math.round((h.rate * nights * rooms) / people), travel = d.transport;
   const stops = PLACES[d.id]?.stops ?? {}, hotelPt = hotelPoint(d, h);
   const ranked: A[] = [...d.activities].sort((x, y) => Number(!prefs.includes(x.tag)) - Number(!prefs.includes(y.tag))).map((a) => ({ ...a, pt: stops[a.title] }));
-  const { days, left: queue } = arrange(ranked, hotelPt, dayCount, { time: "Midday", title: `Arrive & check in at ${h.name}`, cost: 0 }, { time: "Afternoon", title: "Check out & depart", cost: 0 });
+  const { days, left: queue } = arrange(d, h, ranked, hotelPt, dayCount);
   const slots = days.flat();
 
   let food = Math.round(d.foodPerDay * (prefs.includes("food") ? 1.25 : 1)), local = Math.round(d.foodPerDay * 0.4);
@@ -120,7 +148,7 @@ export function generatePlan(d: Destination, h: Hotel, budget: number, prefs: Ta
 
   const b = sum();
   const out: Day[] = days.map((s, i) => {
-    const main = s.find((x) => !/^(Arrive|Check out)/.test(x.title) && x.title !== FREE) ?? s.find((x) => x.title === FREE);
+    const main = i === 0 ? { title: "Arrival and settling in" } : s.find((x) => !LOGISTICS.test(x.title) && x.title !== FREE) ?? s.find((x) => x.title === FREE);
     // Travel for the day: hotel → each located stop in order → back to the hotel (arrival/departure legs excluded).
     const pts = s.filter((x) => x.pt).map((x) => x.pt!), path = hotelPt && pts.length ? [hotelPt, ...pts, hotelPt] : pts;
     const dist = path.slice(1).reduce((t, p, j) => t + km(path[j], p), 0);

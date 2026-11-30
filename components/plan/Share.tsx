@@ -4,8 +4,22 @@ import { generatePlan } from "@/lib/ai";
 import { copyText, encode, fmtDate, Shared } from "@/lib/share";
 import { findDestination, findHotel, hotelsFor, inr } from "@/lib/data";
 import { average } from "@/lib/trip";
+import credits from "@/lib/photo-credits.json";
 import { Btn } from "../fx";
 import { Heading, StepProps, soloCap } from "./steps";
+
+// The destination's licensed photo from the app's own files, as a JPEG data URL for the PDF cover. None → plain header.
+async function cover(id: string, src: string) {
+  const credit = (credits as Record<string, { author: string; license: string }>)[id];
+  if (!credit) return undefined;
+  try {
+    const img = new Image(); img.src = src; await img.decode();
+    const c = document.createElement("canvas"), w = Math.min(1200, img.naturalWidth); // enough for A4 width, keeps the file small
+    c.width = w; c.height = Math.round((img.naturalHeight * w) / img.naturalWidth);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return { data: c.toDataURL("image/jpeg", 0.82), w: c.width, h: c.height, credit: `${credit.author || "Unknown author"}, ${credit.license} (Wikimedia Commons)` };
+  } catch { return undefined; }
+}
 
 export default function Share({ trip, go, remote }: StepProps) {
   const [msg, setMsg] = useState("");
@@ -27,8 +41,8 @@ export default function Share({ trip, go, remote }: StepProps) {
   const key = JSON.stringify([plan, trip.name, trip.start, trip.members.length]);
   useEffect(() => {
     let alive = true;
-    import("@/lib/pdf").then(({ itineraryPdf }) => {
-      const blob = itineraryPdf({ name: trip.name, start: trip.start, days: trip.days, travellers: trip.members.length, dest, hotel, plan }).output("blob");
+    Promise.all([import("@/lib/pdf"), cover(dest.id, dest.photo)]).then(([{ itineraryPdf }, c]) => {
+      const blob = itineraryPdf({ name: trip.name, start: trip.start, days: trip.days, travellers: trip.members.length, dest, hotel, plan, cover: c }).output("blob");
       if (alive) setFile(new File([blob], fname, { type: "application/pdf" }));
     });
     return () => { alive = false; };

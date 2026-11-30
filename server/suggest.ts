@@ -1,5 +1,5 @@
 import { Anthropic } from "@anthropic-ai/sdk";
-import type { Plan } from "../lib/ai.ts";
+import { LOGISTICS, type Plan } from "../lib/ai.ts";
 import type { Destination, Hotel, Tag } from "../lib/data.ts";
 
 const FREE = "Free time to explore";
@@ -61,7 +61,7 @@ export async function fillFreeTime(plan: Plan, dest: Destination, hotel: Hotel, 
         const title = hit?.title.trim().slice(0, 80);
         return title ? { ...s, title, suggested: true } : s;
       });
-      const main = slots.find((x) => !/^(Arrive|Check out)/.test(x.title));
+      const main = slots.find((x) => !LOGISTICS.test(x.title));
       return { ...d, slots, theme: d.theme === FREE ? main?.title ?? d.theme : d.theme };
     });
     return { ...plan, days };

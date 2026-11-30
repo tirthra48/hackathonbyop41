@@ -1,6 +1,6 @@
 "use client";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 
 export type MapStop = { key: string; n: number; day: number; title: string; place: string; lat: number; lng: number; popup?: string }; // popup: escaped HTML
@@ -12,8 +12,15 @@ export const panelPad = () => (document.querySelector("[data-map-panel]") && mat
 
 // Satellite base layer: Sentinel-2 cloudless 2016 by EOX, CC BY 4.0 (commercial use allowed with this attribution; no key).
 // 10 m imagery, so tiles stop at zoom 14 and are enlarged beyond that.
-export const SAT = {
-  url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg", maxNativeZoom: 14,
+// With NEXT_PUBLIC_ARCGIS_API_KEY set: Esri World Imagery (sub-metre in most cities, tiles to zoom 19). The key is a
+// browser-visible ArcGIS access token: restrict it to the site's referrers in the ArcGIS dashboard.
+// Without it: EOX Sentinel-2 cloudless 2016 (CC BY 4.0, no key), 10 m pixels, native to zoom 14, so soft up close.
+const ESRI = process.env.NEXT_PUBLIC_ARCGIS_API_KEY;
+export const SAT = ESRI ? {
+  url: `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${ESRI}`, maxNativeZoom: 19, sharp: true,
+  attribution: 'Powered by <a href="https://www.esri.com">Esri</a> · Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+} : {
+  url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg", maxNativeZoom: 14, sharp: false,
   attribution: 'Satellite: <a href="https://cloudless.eox.at">Sentinel-2 cloudless 2016 by EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>',
 };
 const OSM = { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' };
@@ -25,6 +32,7 @@ const pin = (L: typeof Leaflet, text: string, cls: string) =>
 export default function TripMap({ marks, stops, day, onPick, active = "", satellite = false, onSatelliteFail, className = "h-80 lg:h-[28rem]" }: { marks: Mark[]; stops: MapStop[]; day: number; onPick: (s: MapStop) => void; active?: string; satellite?: boolean; onSatelliteFail?: () => void; className?: string }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<{ L: typeof Leaflet; m: Leaflet.Map; layer: Leaflet.LayerGroup; osm: Leaflet.TileLayer; sat?: Leaflet.TileLayer } | null>(null);
+  const [loading, setLoading] = useState(false); // until the first satellite tile arrives
   const pick = useRef(onPick), redraw = useRef(() => {}), satFail = useRef(onSatelliteFail), wantSat = useRef(satellite);
 
   // Swaps only the base layer: pins, popovers, day and zoom stay as they are. Satellite tiles load on first use.
@@ -35,7 +43,8 @@ export default function TripMap({ marks, stops, day, onPick, active = "", satell
       if (!map.current.sat) {
         let ok = 0, bad = 0;
         const sat = L.tileLayer(SAT.url, { maxNativeZoom: SAT.maxNativeZoom, maxZoom: 19, attribution: SAT.attribution });
-        sat.on("tileload", () => ok++).on("tileerror", () => { if (++bad >= 4 && !ok) satFail.current?.(); });
+        sat.on("tileload", () => { ok++; setLoading(false); }).on("tileerror", () => { if (++bad >= 4 && !ok) { setLoading(false); satFail.current?.(); } });
+        setLoading(true);
         map.current.sat = sat;
       }
       map.current.sat.addTo(m); osm.remove();
@@ -87,5 +96,10 @@ export default function TripMap({ marks, stops, day, onPick, active = "", satell
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [sig]);
 
-  return <div ref={el} role="region" aria-label="Trip map" className={`w-full rounded-xl border border-cream/15 ${className}`} />;
+  return (
+    <div className={`relative w-full ${className}`}>
+      <div ref={el} role="region" aria-label="Trip map" className="size-full rounded-xl border border-cream/15 [.border-0_&]:border-0" />
+      {satellite && loading && <p role="status" className="pointer-events-none absolute bottom-8 left-1/2 z-[500] -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">Loading satellite imagery…</p>}
+    </div>
+  );
 }

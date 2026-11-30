@@ -6,6 +6,7 @@ import type { Session } from "@supabase/supabase-js";
 import { APP_NAME, GROUP_HREF, SOLO_HREF } from "@/lib/config";
 import { CONNECTED, api, supabase, toTrip, useRemoteTrip, useSession, type Remote, type View } from "@/lib/remote";
 import { Step, useTrip } from "@/lib/trip";
+import { motion, useReducedMotion } from "framer-motion";
 import { Btn } from "../fx";
 import Discover, { Waiting } from "./Discover";
 import { Budget, Hotel, Invite, type StepProps } from "./steps";
@@ -224,6 +225,17 @@ const Problem = ({ text, onNew }: { text: string; onNew?: boolean }) => (
 );
 
 // Shared step flow for both modes.
+// Checkmark drawn once when a step completes; static when it was already done on load or with reduced motion.
+function Check({ animate }: { animate: boolean }) {
+  const still = useReducedMotion();
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 shrink-0 text-forest [.btn-sun_&]:text-ink">
+      <motion.path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"
+        initial={animate && !still ? { pathLength: 0 } : false} animate={{ pathLength: 1 }} transition={{ duration: 0.45, ease: "easeOut" }} />
+    </svg>
+  );
+}
+
 function Flow({ p, photos, setPhotos }: { p: StepProps; photos: Photo[]; setPhotos: React.Dispatch<React.SetStateAction<Photo[]>> }) {
   const { trip, go, remote } = p;
   useEffect(() => { window.scrollTo(0, 0); }, [trip.step]);
@@ -232,6 +244,11 @@ function Flow({ p, photos, setPhotos }: { p: StepProps; photos: Photo[]; setPhot
   const host = !remote || remote.view.isHost;
   // Later steps need earlier choices; fall back politely if state is incomplete.
   const after = (s: Step) => steps.indexOf(trip.step) > steps.indexOf(s);
+  // A step is done only while its data exists, so an earlier edit (e.g. a new destination clears the hotel) clears later checks.
+  const budgetSet = remote ? remote.view.budget.mine != null : trip.budgets.You != null;
+  const planned = remote ? !!remote.view.trip.itinerary : !!(trip.dest && trip.hotel && budgetSet && after("itinerary"));
+  const done: Record<Step, boolean> = { invite: trip.members.length > 1, destination: !!trip.dest, hotel: !!trip.hotel, budget: budgetSet, itinerary: planned, share: planned && after("share"), recap: false };
+  const [doneAtLoad] = useState(() => new Set(steps.filter((s) => done[s]))); // shown static; only new completions animate
   const missing: Step | null = after("destination") && !trip.dest ? "destination" : after("hotel") && !trip.hotel ? "hotel"
     : !remote && (["itinerary", "share"] as Step[]).includes(trip.step) && trip.budgets.You == null ? "budget" : null;
   return (
@@ -240,7 +257,8 @@ function Flow({ p, photos, setPhotos }: { p: StepProps; photos: Photo[]; setPhot
         <ol className="flex min-w-max gap-2 text-sm">
           {steps.map((s, i) => (
             <li key={s}><button disabled={i > cur || !host} aria-current={i === cur ? "step" : undefined} onClick={() => go(s)}
-              className={`rounded-full border px-4 py-1.5 ${i === cur ? "btn-sun border-transparent font-semibold" : i < cur ? "border-cream/40" : "border-cream/15 text-muted"}`}>{i + 1}. {LABELS[s]}</button></li>
+              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 ${i === cur ? "btn-sun border-transparent font-semibold" : i < cur ? "border-cream/40" : "border-cream/15 text-muted"}`}>
+              {done[s] && <Check animate={!doneAtLoad.has(s)} />}{i + 1}. {LABELS[s]}{done[s] && <span className="sr-only"> (done)</span>}</button></li>
           ))}
         </ol>
       </nav>

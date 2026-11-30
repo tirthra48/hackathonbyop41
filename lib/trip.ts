@@ -46,3 +46,7 @@ export function dateRange(start: string, days: number) {
   const f = (d: Date, y = false) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(y && { year: "numeric" }) });
   return `${f(a)} – ${f(b, true)}`;
 }
+
+// First day of the next occurrence of month m (1–12), as a local YYYY-MM-DD (no Date→UTC conversion, so no day shift).
+// This month's 1st has already passed, so choosing the current month means next year.
+export const nextMonthStart = (m: number, now = new Date()) => `${now.getFullYear() + (m <= now.getMonth() + 1 ? 1 : 0)}-${String(m).padStart(2, "0")}-01`;

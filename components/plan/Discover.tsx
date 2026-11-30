@@ -6,6 +6,7 @@ import { COST_EXCLUDES, COST_INCLUDES, DESTINATIONS, TAGS, inr, monthName, seaso
 import { DEFAULT_ANSWERS, rank, type Answers, type Scope } from "@/lib/discover";
 import { Btn } from "../fx";
 import { Heading, type StepProps } from "./steps";
+import { nextMonthStart } from "@/lib/trip";
 
 const COUNTRIES = [...new Set(DESTINATIONS.map((d) => d.country))].sort();
 const BUDGETS: [string, number, number][] = [["Any budget", 0, 0], ["Under ₹30,000", 0, 30000], ["₹30,000 – ₹60,000", 30000, 60000], ["₹60,000 – ₹1,00,000", 60000, 100000], ["₹1,00,000 – ₹2,00,000", 100000, 200000], ["Over ₹2,00,000", 200000, 0]];
@@ -109,7 +110,8 @@ export default function Discover({ trip, update, remote }: StepProps) {
   const [shown, setShown] = useState(6);
   const [mine, setMine] = useState<Record<string, boolean>>({}); // demo mode votes
   const group = trip.mode === "group";
-  const choose = (name: string) => update({ dest: name, hotel: "", matched: false, step: "hotel" });
+  // A month picked in "Surprise me" prefills the start date, unless a date is already set (the traveller's choice wins).
+  const choose = (name: string) => update({ dest: name, hotel: "", matched: false, step: "hotel", ...(trip.answers?.month && !trip.start && { start: nextMonthStart(trip.answers.month) }) });
   const a = trip.answers;
   const [draft, setDraft] = useState<Answers>({ ...DEFAULT_ANSWERS, ...a });
   const [place, setPlace] = useState("");
