@@ -149,14 +149,20 @@ function Connected() {
   if (!session) return <><Header /><SignIn joining={!!invite} /></>;
   if (err) return <><Header /><Problem text={err} /></>;
   if (!id) return mode || invite ? <><Header /><Waiting text={invite ? "Joining the trip…" : "Creating your trip…"} /></> : <><Header /><Chooser /></>;
-  return <RemoteTrip id={id} />;
+  // Keyed by account: if the sign-in changes (e.g. Google in another tab), the trip reloads as the new account
+  // instead of showing the old account's form while every request is refused.
+  return <RemoteTrip key={session.user.id} id={id} />;
 }
 
 function RemoteTrip({ id }: { id: string }) {
   const r = useRemoteTrip(id);
   const router = useRouter();
   const [photos, setPhotos] = useState<Photo[]>([]); // recap photos stay in this browser
-  if (!r.view) return <><Header />{r.error ? <Problem text={r.error.text} onNew={r.error.status === 404} /> : <Waiting text="Loading your trip…" />}</>;
+  // 404 = the trip is gone or this account isn't one of its members (the API doesn't say which, by design).
+  // Forget it in this browser so "New trip" doesn't reopen it, and say what happened instead of showing a stale form.
+  useEffect(() => { if (r.error?.status === 404) for (const m of ["solo", "group"]) if (store.get(tripKey(m)) === id) store.set(tripKey(m), ""); }, [r.error, id]);
+  if (r.error?.status === 404) return <><Header /><NoAccess /></>;
+  if (!r.view) return <><Header />{r.error ? <Problem text={r.error.text} /> : <Waiting text="Loading your trip…" />}</>;
   const remote = r as Remote;
   const trip = toTrip(r.view);
   const go = (s: Step) => r.update({ step: s });
@@ -216,6 +222,17 @@ function SignIn({ joining }: { joining: boolean }) {
     </main>
   );
 }
+
+// Shown when the signed-in account can't open this trip. Usually the trip was started as a guest in this browser and
+// the browser has since signed in with Google (or another account): guest trips belong to that guest session only.
+const NoAccess = () => (
+  <div role="alert" className="mx-auto mt-10 max-w-md rounded-2xl border border-cream/15 p-8">
+    <h1 className="font-serif text-3xl">This trip isn’t on your account</h1>
+    <p className="mt-3 text-muted">You’re signed in with a different account from the one that created this trip, so it can’t be opened or changed from here. This usually happens after signing in with Google when the trip was started as a guest.</p>
+    <p className="mt-3 text-muted">Start a new trip on this account. For a group trip, ask the host for a fresh invite link.</p>
+    <div className="mt-5 flex flex-wrap gap-3"><Btn href="/plan?mode=solo&new=1">New solo trip</Btn><Btn kind="ghost" href="/plan?mode=group&new=1">New group trip</Btn></div>
+  </div>
+);
 
 const Problem = ({ text, onNew }: { text: string; onNew?: boolean }) => (
   <div role="alert" className="mx-auto mt-10 max-w-md rounded-2xl border border-cream/15 p-8 text-center">

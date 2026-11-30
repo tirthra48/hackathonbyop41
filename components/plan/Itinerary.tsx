@@ -241,12 +241,14 @@ export default function Itinerary({ trip, update, go, remote }: StepProps) {
   const plan = remote ? saved : local; // connected: generated and saved by the API
   const regenerate = () => { setM(0); setPhase("loading"); };
 
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (phase !== "loading") return;
+    let alive = true;
     const t = setInterval(() => setM((x) => x + 1), 650);
-    // Generate after the short sequence, so any debounced edits (days, hotel, budget) have reached the API first.
-    new Promise((r) => setTimeout(r, 4 * 650)).then(() => remote?.generate()).then(() => setPhase("done"));
-    return () => clearInterval(t);
+    // Connected: pending edits are saved first, then the API generates and saves the plan. Demo: the plan is local.
+    (remote ? remote.generate() : Promise.resolve(true)).then((ok) => { if (alive) { setFailed(!ok); setPhase("done"); } });
+    return () => { alive = false; clearInterval(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
   const shown = saved && phase === "form" ? "done" : phase; // a member sees the host's plan as soon as it's saved
@@ -290,9 +292,15 @@ export default function Itinerary({ trip, update, go, remote }: StepProps) {
               <input value={trip.name} maxLength={60} onChange={(e) => update({ name: e.target.value })} placeholder={`Trip to ${dest.name}`} className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-3 py-3" /></label>
             <fieldset className="sm:col-span-3"><legend className="mb-2 text-sm">Preferences</legend>
               <div className="flex flex-wrap gap-2">{TAGS.map((t) => <button key={t} type="button" aria-pressed={trip.prefs.includes(t)} onClick={() => toggle(t)} className={`rounded-full border px-4 py-1.5 text-sm capitalize ${trip.prefs.includes(t) ? "btn-sun border-transparent" : "border-cream/25"}`}>{t}</button>)}</div></fieldset>
-            <div className="sm:col-span-3">{host ? <Btn onClick={regenerate}>{shown === "done" ? "Regenerate itinerary" : "Generate itinerary"}</Btn> : <span className="text-sm text-muted">Only the host can change these.</span>}</div>
+            <div className="sm:col-span-3">{host ? <Btn onClick={regenerate}>{plan && shown === "done" ? "Regenerate itinerary" : "Generate itinerary"}</Btn> : <span className="text-sm text-muted">Only the host can change these.</span>}</div>
           </fieldset>
-          {shown === "done" && !plan && <Waiting text={remote?.error?.text ?? "The host hasn't generated the itinerary yet."} />}
+          {failed && host && (
+            <div role="alert" className="mx-auto mb-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-xl border border-rose/40 bg-rose/5 p-4 text-sm">
+              <span>{plan ? "Couldn’t make a new itinerary just now. Your last itinerary is still shown below." : "Couldn’t make the itinerary just now."}{remote?.error && <> ({remote.error.text})</>}</span>
+              <Btn kind="ghost" className="!px-4 !py-1.5 text-sm" onClick={regenerate}>Try again</Btn>
+            </div>
+          )}
+          {shown === "done" && !plan && !failed && <Waiting text={remote?.error?.text ?? "The host hasn't generated the itinerary yet."} />}
           {shown !== "done" && !host && <Waiting text="The host hasn't generated the itinerary yet. It will appear here." />}
           {shown === "done" && plan && (
             <div className="mx-auto max-w-5xl">

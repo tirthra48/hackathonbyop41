@@ -61,15 +61,24 @@ export function useRemoteTrip(id: string) {
   const [saving, setSaving] = useState(false); // a step change is on its way to the API
   const current = (g: number) => g === gen.current && !Object.keys(pending.current).length;
 
+  const gone = useRef(false); // 404: the trip is gone or this account isn't a member, so stop polling
+  // true when the request succeeded (its response may still be dropped as stale).
   const run = useCallback(async (path: string, init?: RequestInit) => {
     busy.current++;
     const g = gen.current;
-    try { const v = await api(path, init); if (current(g)) setView(v); setError(null); }
-    catch (e) { setError({ status: e instanceof ApiError ? e.status : 0, text: msg(e) }); }
+    try { const v = await api(path, init); if (current(g)) setView(v); setError(null); return true; }
+    catch (e) { const status = e instanceof ApiError ? e.status : 0; if (status === 404) gone.current = true; setError({ status, text: msg(e) }); return false; }
     finally { busy.current--; if (current(g)) setSaving(false); }
-     
   }, []);
-  const poll = useCallback(() => { if (!busy.current && !Object.keys(pending.current).length) run(`/api/trips/${id}`); }, [id, run]);
+  const poll = useCallback(() => { if (!gone.current && !busy.current && !Object.keys(pending.current).length) run(`/api/trips/${id}`); }, [id, run]);
+  // Send debounced edits now, so a generated plan uses the latest dates, days, name and preferences.
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    const b = pending.current;
+    if (!Object.keys(b).length) return true;
+    pending.current = {};
+    return run(`/api/trips/${id}`, { method: "PATCH", body: JSON.stringify(b) });
+  }, [id, run]);
   useEffect(() => { poll(); const t = setInterval(poll, 3000); return () => clearInterval(t); }, [poll]);
 
   const update = useCallback((p: Partial<Trip>) => {
@@ -87,7 +96,7 @@ export function useRemoteTrip(id: string) {
     view, error, update, saving,
     vote: (kind: "destination" | "hotel", option: string, liked: boolean) => run(`/api/trips/${id}/votes`, { method: "PUT", body: JSON.stringify({ kind, option, liked }) }),
     setBudget: (amount: number) => run(`/api/trips/${id}/budget`, { method: "PUT", body: JSON.stringify({ amount }) }),
-    generate: () => run(`/api/trips/${id}/itinerary`, { method: "POST" }),
+    generate: async () => (await flush()) && run(`/api/trips/${id}/itinerary`, { method: "POST" }), // true when a new plan was saved
   };
 }
 export type Remote = ReturnType<typeof useRemoteTrip> & { view: View };
