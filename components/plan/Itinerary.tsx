@@ -63,16 +63,58 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
   );
 }
 
+// Straight-line distance between two checked points; shown as an estimate, never as a route.
+const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+};
+
+// Compact panel for one day: stops in plan order (hotel for arrival/check-out), with suggested transfers between mapped stops.
+function DayPanel({ d, stops, mapHotel, active, onPick }: { d: Plan["days"][number]; stops: MapStop[]; mapHotel?: { lat: number; lng: number }; active: string; onPick: (s: MapStop) => void }) {
+  const rows = d.slots.map((x, i) => {
+    const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key), atHotel = /^(Arrive|Check out)/.test(x.title);
+    return { key, x, stop, pt: atHotel ? mapHotel : stop, mark: atHotel && mapHotel ? "H" : stop ? String(stop.n) : "" };
+  });
+  return (
+    <div className="text-sm">
+      <p className="font-serif text-xl leading-snug"><span className="text-sun">Day {d.n}</span> · {d.theme}</p>
+      <ol className="mt-3">
+        {rows.map((r, i) => {
+          const prev = rows[i - 1]?.pt, dist = prev && r.pt ? km(prev, r.pt) : null;
+          return (
+            <li key={r.key}>
+              {dist != null && <p className="my-1 ml-3 border-l-2 border-dashed border-cream/25 py-1 pl-4 text-xs text-muted">{dist < 0.5 ? "Same area" : `Suggested transfer · about ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km straight-line (estimate, not a route)`}</p>}
+              <button type="button" disabled={!r.stop} onClick={() => r.stop && onPick(r.stop)} className={`flex w-full items-start gap-3 rounded-lg p-1.5 text-left ${r.key === active ? "bg-sun/10" : ""} ${r.stop ? "hover:bg-cream/5" : "cursor-default"}`}>
+                <span className={`trip-pin shrink-0 ${r.mark === "H" ? "trip-pin-hotel" : r.mark ? "" : "trip-pin-dim"}`} style={{ width: 24, height: 24, fontSize: 11 }} aria-hidden>{r.mark || "·"}</span>
+                <span className="min-w-0 flex-1"><b className="text-gold">{r.x.time}</b> · {r.x.title}{r.x.suggested && <span className="ml-1 text-xs text-sun">(Suggested)</span>}</span>
+                <span className="shrink-0 tabular-nums text-muted">{r.x.cost ? inr(r.x.cost) : "Free"}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 text-xs text-muted">🍽 {d.meal}</p>
+    </div>
+  );
+}
+
+const Terrain3D = dynamic(() => import("./Terrain3D"), { ssr: false, loading: () => <div className="h-full w-full bg-cream/5" /> });
+
 // Read-only plan view: used in the app and on the shared/print page. All amounts are per-person estimates.
 export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { plan: Plan; dest: Destination; hotel: Hotel; budgetLabel?: string }) {
   const b = plan.breakdown, adj = plan.adjustments ?? [];
-  const [day, setDay] = useState(0); // 0 = all days on the map
+  const [day, setDay] = useState(1);
   const [active, setActive] = useState("");
-  const [mapOpen, setMapOpen] = useState(false);
+  const [list, setList] = useState(false);
+  const [three, setThree] = useState(false);
+  const [note, setNote] = useState("");
   const { stops, mapHotel } = mapStops(plan, dest, hotel);
   const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;
   const hasMap = stops.length > 0 || !!mapHotel;
-  const open = (x: MapStop) => { setDay(x.day); setActive(x.key); document.getElementById(x.key)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const mapView = hasMap && !list;
+  const d = plan.days.find((x) => x.n === day) ?? plan.days[0];
+  const pick = (x: MapStop) => { setDay(x.day); setActive(x.key); };
+  const btn = (on: boolean) => `rounded-full border px-3 py-1 text-sm ${on ? "btn-sun border-transparent" : "border-cream/25"}`;
   return (
     <div className="space-y-8">
       {!plan.budget ? (
@@ -91,27 +133,35 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
           <ul className="mt-1 list-disc pl-5">{adj.map((a) => <li key={a}>{a}</li>)}</ul>
         </section>
       )}
-      <CostBreakdown plan={plan} hotel={hotel} />
-      <div className={hasMap ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]" : ""}>
-        {hasMap && (
-          <aside aria-label="Trip map" className="no-print lg:sticky lg:top-4 lg:order-2 lg:self-start">
-            <button type="button" aria-expanded={mapOpen} onClick={() => setMapOpen((o) => !o)} className="w-full rounded-xl border border-cream/25 px-4 py-3 text-left font-semibold lg:hidden">{mapOpen ? "Hide map ▲" : "View map ▼"}</button>
-            <div className={`${mapOpen ? "mt-3" : "hidden"} space-y-3 lg:mt-0 lg:block`}>
-              <h3 className="hidden font-serif text-2xl lg:block">Trip map</h3>
-              <div role="group" aria-label="Show on map" className="flex flex-wrap gap-2">
-                {[0, ...plan.days.map((d) => d.n)].map((n) => (
-                  <button key={n} type="button" aria-pressed={day === n} onClick={() => setDay(n)} className={`rounded-full border px-3 py-1 text-sm ${day === n ? "btn-sun border-transparent" : "border-cream/25"}`}>{n ? `Day ${n}` : "All days"}</button>
-                ))}
-              </div>
-              <TripMap hotel={mapHotel} stops={stops} day={day} onPick={open} />
-              <p className="text-xs text-muted"><span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the itinerary{day ? ` · dashed line = Stop order for Day ${day}, not driving directions` : ""}. Stops without checked coordinates have no pin.</p>
+      {hasMap && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Day on the map" className="flex flex-wrap gap-2">
+            {plan.days.map((x) => <button key={x.n} type="button" aria-pressed={mapView && day === x.n} onClick={() => { setDay(x.n); setActive(""); setList(false); }} className={btn(mapView && day === x.n)}>Day {x.n}</button>)}
+          </div>
+          <div className="flex gap-2">
+            {mapView && <button type="button" aria-pressed={three} onClick={() => { setThree((t) => !t); setNote(""); }} className={btn(three)} title="3D terrain (needs WebGL)">3D terrain</button>}
+            <button type="button" onClick={() => setList((l) => !l)} className={btn(false)}>{list ? "Map view" : "List view"}</button>
+          </div>
+        </div>
+      )}
+      {mapView && (
+        <section aria-label="Trip map" className="no-print">
+          <div className="relative lg:h-[34rem]">
+            <div className="h-80 overflow-hidden rounded-xl border border-cream/15 sm:h-[26rem] lg:h-full">
+              {three ? <Terrain3D hotel={mapHotel} stops={stops} day={day} active={active} onPick={pick} onFail={() => { setThree(false); setNote("3D terrain isn't available on this device, so the 2D map is shown."); }} />
+                : <TripMap hotel={mapHotel} stops={stops} day={day} active={active} onPick={pick} className="h-full border-0" />}
             </div>
-          </aside>
-        )}
-        <ol className="space-y-4">
-          {plan.days.map((d) => <DayCard key={d.n} {...{ d, dest, pinOf, active }} selected={day === d.n} onShow={hasMap ? () => { setDay(d.n); setMapOpen(true); } : undefined} />)}
-        </ol>
-      </div>
+            <div data-map-panel className="glass mt-3 rounded-xl p-4 lg:absolute lg:right-3 lg:top-3 lg:z-[500] lg:mt-0 lg:max-h-[calc(100%-1.5rem)] lg:w-[22rem] lg:overflow-y-auto lg:shadow-lg">
+              <DayPanel d={d} stops={stops} mapHotel={mapHotel} active={active} onPick={pick} />
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan · dashed line = stop order, not directions. Return travel to {dest.name} is a cost estimate only; no flight, terminal or route details are included. Stops without checked coordinates have no pin.</p>
+        </section>
+      )}
+      <ol className={`space-y-4 ${mapView ? "hidden print:block" : ""}`}>
+        {plan.days.map((x) => <DayCard key={x.n} d={x} {...{ dest, pinOf, active }} onShow={hasMap ? () => { setDay(x.n); setList(false); } : undefined} />)}
+      </ol>
+      <CostBreakdown plan={plan} hotel={hotel} />
     </div>
   );
 }

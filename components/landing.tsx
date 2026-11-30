@@ -1,7 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { APP_NAME, GROUP_HREF, HERO_PHOTO, SOLO_HREF } from "@/lib/config";
-import { findDestination, estimate, inr, seasonLabel } from "@/lib/data";
+import { generatePlan } from "@/lib/ai";
+import { findDestination, estimate, hotelsFor, inr, seasonLabel } from "@/lib/data";
+import { Reveal } from "./fx";
 import credits from "@/lib/photo-credits.json";
 import Preview from "./Preview";
 
@@ -9,26 +11,60 @@ const press = "transition duration-150 hover:-translate-y-0.5 active:translate-y
 
 export function Hero() {
   return (
-    <section aria-label="Start planning" className="relative flex min-h-[100svh] flex-col overflow-hidden text-white">
-      <Image src={HERO_PHOTO} alt="The Spiti River braiding across a wide valley floor below bare Himalayan peaks" fill priority sizes="100vw" className="object-cover object-[62%_center]" />
-      <div className="absolute inset-0 bg-[linear-gradient(to_top,rgb(18_24_20/0.88),rgb(18_24_20/0.3)_55%,rgb(18_24_20/0.15))]" aria-hidden />
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
+    <section aria-label="Start planning" className="bg-ink">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Link href="/" className="font-serif text-2xl font-semibold">{APP_NAME}</Link>
         <nav className="flex gap-1 text-sm">
-          <a href="#explore" className="rounded-full px-3 py-2 hover:bg-white/10">Destinations</a>
-          <a href="#preview" className="hidden rounded-full px-3 py-2 hover:bg-white/10 sm:block">Sample trip</a>
+          <a href="#explore" className="rounded-full px-3 py-2 hover:bg-cream/5">Destinations</a>
+          <a href="#preview" className="hidden rounded-full px-3 py-2 hover:bg-cream/5 sm:block">Sample trip</a>
         </nav>
       </header>
-      <div className="relative z-10 mx-auto mt-auto w-full max-w-6xl px-5 pb-7 sm:px-8 sm:pb-12">
-        <h1 className="max-w-4xl font-serif text-[2.9rem] font-semibold leading-[0.98] tracking-tight sm:text-7xl lg:text-[6.5rem]">Plan the trip.<br />Keep the memories.</h1>
-        <p className="mt-4 max-w-xl text-lg text-white/90 sm:text-xl">Find a destination, compare stays, and build a trip around your budget.</p>
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <Link href={SOLO_HREF} className={`rounded-full bg-white px-7 py-3.5 text-center font-semibold text-cream ${press}`}>Plan a solo trip</Link>
-          <Link href={GROUP_HREF} className={`rounded-full border border-white/70 px-7 py-3.5 text-center font-semibold hover:bg-white/10 ${press}`}>Plan a group trip</Link>
+      <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-10 pt-4 sm:px-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14 lg:pb-16 lg:pt-10">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-widest text-sun">Solo and group trips</p>
+          <h1 className="mt-3 font-serif text-5xl font-semibold leading-[1.02] tracking-tight sm:text-6xl">Find your next trip</h1>
+          <p className="mt-4 max-w-md text-lg text-muted">Compare stays and plan every day around a budget you set.</p>
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+            <Link href={SOLO_HREF} className={`rounded-full bg-cream px-7 py-3.5 text-center font-semibold text-ink ${press}`}>Plan a solo trip</Link>
+            <Link href={GROUP_HREF} className={`rounded-full border border-cream/30 px-7 py-3.5 text-center font-semibold hover:bg-cream/5 ${press}`}>Plan a group trip</Link>
+          </div>
         </div>
-        <p className="mt-6 text-xs text-white/75"><span className="font-semibold text-white">Spiti Valley, Himachal Pradesh</span> · Photo {credits.hero.author}, <a className="underline" href={credits.hero.url}>{credits.hero.license}</a></p>
+        <Reveal>
+          <figure>
+            <div className="relative aspect-[3/2] overflow-hidden rounded-2xl bg-cream/10">
+              <Image src={HERO_PHOTO} alt="The Spiti River braiding across a wide valley floor below bare Himalayan peaks" fill priority sizes="(min-width: 1024px) 55vw, 100vw" className="object-cover" />
+            </div>
+            <figcaption className="mt-3 text-xs text-muted"><span className="font-semibold text-cream">Spiti Valley, Himachal Pradesh</span> · Photo {credits.hero.author}, <a className="underline" href={credits.hero.url}>{credits.hero.license}</a></figcaption>
+          </figure>
+        </Reveal>
       </div>
+      <SampleStrip />
     </section>
+  );
+}
+
+// Compact sample under the hero: the real planner's output for Manali, 4 days, solo, ₹30,000 cap.
+function SampleStrip() {
+  const dest = findDestination("manali"), plan = generatePlan(dest, hotelsFor(dest)[0], 30000, ["mountains", "adventure"], 4, 1);
+  return (
+    <div className="mx-auto max-w-6xl px-5 pb-14 sm:px-8">
+      <div className="glass rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm"><span className="font-semibold">Sample itinerary</span> <span className="text-muted">· Manali · 4 days · solo · ₹30,000 cap</span></p>
+          <a href="#preview" className="text-sm underline">See it on the map</a>
+        </div>
+        <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {plan.days.map((d) => (
+            <li key={d.n} className="min-w-0 border-t border-cream/15 pt-3">
+              <p className="text-xs font-semibold uppercase tracking-widest text-sun">Day {d.n}</p>
+              <p className="mt-1 font-serif text-lg leading-snug">{d.theme}</p>
+              <p className="mt-1 text-sm text-muted">{d.slots.map((x) => x.time).join(" · ")} · {inr(d.slots.reduce((a, x) => a + x.cost, 0))} in activities</p>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 text-sm">Total about <b>{inr(plan.total)}</b> per person, with {inr(plan.budget - plan.total)} to spare <span className="text-muted">(estimate)</span></p>
+      </div>
+    </div>
   );
 }
 
@@ -39,7 +75,7 @@ const PICKS = [
 ] as const;
 
 export const Explore = () => (
-  <section id="explore" aria-labelledby="explore-h" className="mx-auto max-w-6xl px-5 py-20 sm:px-8 sm:py-28">
+  <section id="explore" aria-labelledby="explore-h" className="mx-auto max-w-6xl border-t border-cream/15 px-5 py-20 sm:px-8 sm:py-28">
     <p className="text-sm font-semibold uppercase tracking-widest text-sun">Explore</p>
     <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
       <h2 id="explore-h" className="max-w-2xl font-serif text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">Three trips worth taking this year</h2>

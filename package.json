@@ -10,12 +10,15 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit && tsc -p server",
     "test": "node lib/discover.check.ts",
-    "api": "npm --prefix server run dev"
+    "api": "npm --prefix server run dev",
+    "postinstall": "node -e \"require('fs').copyFileSync('node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs','public/maplibre-gl-worker.mjs')\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
     "framer-motion": "^14.14.0",
+    "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
+    "maplibre-gl": "^6.20.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"

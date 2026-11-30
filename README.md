@@ -76,8 +76,8 @@ If Windows asks, allow Node through the firewall on private networks.
 3. **Solo hotels:** Manali with *Under ₹30,000* → like all four hotels → the shortlist shows each one's nightly price, stay and trip estimate → *Use this hotel* → the itinerary fits ₹30,000. Edit the budget to ₹20,000 to see the options to pick a cheaper liked hotel or a shorter stay. *I know where I'm going* skips the questions.
 4. **Group (connected):** create a trip and open the invite on a second phone. Both members vote on the shortlist, then the host chooses. Hotels are swiped and voted on the same way.
 5. **Budget:** each person saves their own amount. The average stays hidden until 3 are in. Reload to show it persists.
-6. **Itinerary:** the host generates the plan. Totals add up, and the plan flags when it's over budget.
-7. **Share:** WhatsApp, the read-only link and the print view. **Recap:** add photos and record a video (stays on the device).
+6. **Itinerary:** the host generates the plan. It opens on the map: pick a day to see its numbered stops, the hotel and straight-line transfer estimates. *List view* shows every day; *3D terrain* tilts the Manali map (2D if WebGL is missing). Totals add up, and the plan flags when it's over budget.
+7. **Share:** *Share itinerary PDF* opens the phone's share menu (pick WhatsApp); *Download PDF* works everywhere. The PDF has no budgets or member details. The read-only link and print view are still there. **Recap:** add photos and record a video (stays on the device).
 
 ## Notes
 
@@ -85,4 +85,5 @@ If Windows asks, allow Node through the firewall on private networks.
 - The itinerary planner (`lib/ai.ts`) runs in the API in connected mode and in the browser in demo mode. It uses no paid AI service.
 - Photo credits are in `lib/photo-credits.json` and the site footer. All photos are Wikimedia Commons images under CC BY / CC BY-SA / CC0; the hero is by Timothy A. Gonsalves (CC BY-SA 4.0). No property photos are licensed, so hotel cards show a real hotel photo of the same type, marked **Representative photo**.
 - **Solo budget:** the cap picked in discovery (e.g. "Under ₹30,000" → ₹30,000) carries through to hotels and the itinerary, and can be edited there. The planner keeps your hotel, dates and length. It trims local transport, then food-focused dining, then paid activities, then meals, until the plan fits. If it still doesn't fit, it shows the breakdown and offers a cheaper hotel you liked or a shorter stay. It never switches anything without your click.
+- The 3D view uses MapLibre with open AWS Terrain Tiles; `npm install` copies its worker to `public/` (git-ignored).
 - Recap photos stay in memory on the device (lost on reload). Recording uses `MediaRecorder`.

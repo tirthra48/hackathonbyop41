@@ -1,4 +1,4 @@
-import { Tag, TAGS, findDestination, hotelsFor, inr } from "./data";
+import { Tag, TAGS, findDestination, hotelsFor } from "./data";
 import { generatePlan } from "./ai";
 
 // Only trip inputs + the GROUP AVERAGE budget (0 = not shared yet) go in the link. Individual budgets and member names never do.
@@ -30,11 +30,6 @@ export function resolve(s: Shared) {
 }
 
 export const fmtDate = (iso: string) => (iso ? new Date(iso + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "Dates TBD");
-
-export function summaryText(s: Shared, url: string) {
-  const { dest, hotel, plan } = resolve(s);
-  return `${s.n || "Our trip"}: ${dest.name}, ${s.k} days (${fmtDate(s.s)}). Stay: ${hotel.name}. About ${inr(plan.total)} per person${plan.over ? " (over budget!)" : ""}. Plan: ${url}`;
-}
 
 export async function copyText(text: string): Promise<boolean> {
   try {
