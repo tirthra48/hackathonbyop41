@@ -27,7 +27,7 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 
 1. Create a Supabase project.
 2. Apply both migrations in `supabase/migrations/`, in order: `20261129000000_init.sql`, then `20261129000100_api_grants.sql` (new Supabase projects need this grant for the API). Paste each into **SQL Editor → Run**, or use `npx supabase link --project-ref <ref>` and then `npx supabase db push`.
-3. **Authentication → Sign In / Providers:** keep **Email** enabled. Members sign in with a magic link.
+3. **Authentication → Sign In / Providers:** keep **Email** enabled (optional magic-link sign-in) and turn on **Allow anonymous sign-ins** (powers "Continue as guest"). Before a public launch, also enable CAPTCHA there so bots cannot mass-create guest accounts.
 4. **Authentication → URL Configuration:** set Site URL to `http://localhost:3000`. Add redirect URLs `http://localhost:3000/**` and `http://<your-LAN-IP>:3000/**`.
 5. **Project Settings → API keys:** copy the values into the env files.
 

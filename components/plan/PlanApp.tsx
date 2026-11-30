@@ -16,15 +16,20 @@ const LABELS: Record<Step, string> = { invite: "Invite", destination: "Destinati
 const NAME_KEY = "wandrly-name", tripKey = (m: string) => `wandrly-remote-${m}`;
 const store = { get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } }, set: (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage blocked: nothing to remember */ } } };
 
-const Header = ({ onReset }: { onReset?: () => void }) => (
-  <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
-    <Link href="/" className="font-serif text-2xl">{APP_NAME}</Link>
-    <div className="flex items-center gap-4 text-sm">
-      {onReset && <button className="text-muted underline" onClick={onReset}>Start over</button>}
-      {supabase && <button className="text-muted underline" onClick={() => supabase?.auth.signOut()}>Sign out</button>}
-    </div>
-  </header>
-);
+function Header({ onReset }: { onReset?: () => void }) {
+  const session = useSession();
+  // Guests have no email to sign back in with, so warn before they lose their trips.
+  const signOut = () => { if (!session?.user.is_anonymous || confirm("You're a guest. Signing out means you can't get back to your trips. Sign out anyway?")) supabase?.auth.signOut(); };
+  return (
+    <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
+      <Link href="/" className="font-serif text-2xl">{APP_NAME}</Link>
+      <div className="flex items-center gap-4 text-sm">
+        {onReset && <button className="text-muted underline" onClick={onReset}>Start over</button>}
+        {session && <button className="text-muted underline" onClick={signOut}>{session.user.is_anonymous ? "Guest · Sign out" : "Sign out"}</button>}
+      </div>
+    </header>
+  );
+}
 
 const Chooser = () => (
   <main id="main" className="mx-auto max-w-3xl px-5 py-16 text-center">
@@ -109,27 +114,42 @@ function SignIn({ joining }: { joining: boolean }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"" | "sending" | "sent">("");
   const [err, setErr] = useState("");
+  const named = () => { if (!name.trim()) { setErr("Add your name so the group knows who you are."); return false; } store.set(NAME_KEY, name.trim()); return true; };
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!named()) return;
     setState("sending"); setErr("");
-    store.set(NAME_KEY, name.trim());
     // The link brings them back to this exact URL (including any invite code).
     const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.href, data: { name: name.trim() } } });
     if (error) { setErr(error.message); setState(""); } else setState("sent");
   };
+  // Guest = an anonymous Supabase account: trips, invites and votes all work, tied to this browser only.
+  const guest = async () => {
+    if (!named()) return;
+    setState("sending"); setErr("");
+    const { error } = await supabase!.auth.signInAnonymously({ options: { data: { name: name.trim() } } });
+    if (error) { setErr(`Guest sign-in isn't available right now (${error.message}). Use the email link instead.`); setState(""); }
+  };
+  const field = "mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3";
   return (
     <main id="main" className="mx-auto max-w-md px-5 py-12">
-      <h1 className="font-serif text-4xl">{joining ? "Join the trip" : "Sign in to save your trip"}</h1>
-      <p className="mt-2 text-muted">We’ll email you a sign-in link. {joining ? "Open it on this device to join." : "Your trip is saved so friends can join from their own phones."}</p>
+      <h1 className="font-serif text-4xl">{joining ? "Join the trip" : "Start your trip"}</h1>
+      <p className="mt-2 text-muted">Continue as a guest, or add your email to get back to this trip from any device.</p>
       {state === "sent" ? <p role="status" className="glass mt-6 rounded-xl p-5">Check <b>{email}</b> for your sign-in link. Open it on this device.</p> : (
-        <form onSubmit={send} className="mt-6 space-y-4">
+        <div className="mt-6 space-y-5">
           <label className="block text-sm">Your name (shown to the group)
-            <input required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3" /></label>
-          <label className="block text-sm">Email
-            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-4 py-3" /></label>
+            <input required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className={field} /></label>
+          <div>
+            <Btn type="button" className="w-full" disabled={state === "sending"} onClick={guest}>{state === "sending" ? "Please wait…" : "Continue as guest"}</Btn>
+            <p className="mt-2 text-xs text-muted">No email needed. Your trip is kept in this browser; clearing site data or signing out loses access.</p>
+          </div>
+          <form onSubmit={send} className="space-y-3 border-t border-cream/15 pt-5">
+            <label className="block text-sm">Email (optional, to save your trip)
+              <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className={field} /></label>
+            <Btn type="submit" kind="ghost" disabled={state === "sending"}>Email me a sign-in link</Btn>
+          </form>
           {err && <p role="alert" className="text-sm text-rose">{err}</p>}
-          <Btn type="submit" disabled={state === "sending"}>{state === "sending" ? "Sending…" : "Email me a link"}</Btn>
-        </form>
+        </div>
       )}
     </main>
   );
