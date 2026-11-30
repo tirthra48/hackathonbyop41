@@ -9,18 +9,21 @@ export type Plan = {
   // stay + travel are fixed by the chosen hotel and trip length; the rest is flexible spend.
   breakdown: { stay: number; travel: number; food: number; local: number; activities: number; buffer: number };
   perDay: { food: number; local: number };
-  nights: number; rate: number; share: number; // stay = rate × nights ÷ share (twin sharing in groups)
+  nights: number; rate: number; rooms: number; travellers: number; // stay per person = rate × nights × rooms ÷ travellers
+  share?: number; // plans saved before rooms/travellers: 2 = twin share
   adjustments: string[]; // what was trimmed to fit the budget, in order
   total: number; budget: number; over: number; // budget 0 = not shared yet; over > 0 → still above budget after trimming
 };
 
 const FREE = "Free time to explore";
+// Rates are per room per night; up to 2 travellers share a room, so 3 people take 2 rooms.
+export const occupancy = (travellers: number) => ({ rooms: Math.ceil(Math.max(1, travellers) / 2), people: Math.max(1, travellers) });
 
 // Deterministic: same inputs → same plan. Prefs rank activities; with a budget, flexible costs are
 // trimmed in a fixed order until the plan fits. The hotel, dates and length are never changed here.
 export function generatePlan(d: Destination, h: Hotel, budget: number, prefs: Tag[], dayCount: number, travellers: number): Plan {
-  const nights = Math.max(1, dayCount - 1), share = travellers > 1 ? 2 : 1;
-  const stay = Math.round((h.rate * nights) / share), travel = d.transport;
+  const nights = Math.max(1, dayCount - 1), { rooms, people } = occupancy(travellers);
+  const stay = Math.round((h.rate * nights * rooms) / people), travel = d.transport;
   const ranked = [...d.activities].sort((x, y) => Number(!prefs.includes(x.tag)) - Number(!prefs.includes(y.tag)));
   const queue = [...ranked];
   const pick = (time: string): Slot & { tag?: Tag } => { const a = queue.shift(); return a ? { time, title: a.title, cost: a.cost, tag: a.tag } : { time, title: FREE, cost: 0 }; };
@@ -73,7 +76,7 @@ export function generatePlan(d: Destination, h: Hotel, budget: number, prefs: Ta
   });
   return {
     days: out, breakdown: { stay: b.stay, travel: b.travel, food: b.food, local: b.local, activities: b.activities, buffer: b.buffer },
-    perDay: { food, local }, nights, rate: h.rate, share, adjustments,
+    perDay: { food, local }, nights, rate: h.rate, rooms, travellers: people, adjustments,
     total: b.total, budget, over: budget ? Math.max(0, b.total - budget) : 0,
   };
 }

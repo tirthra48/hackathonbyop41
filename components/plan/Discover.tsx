@@ -109,7 +109,7 @@ export default function Discover({ trip, update, remote }: StepProps) {
   const [shown, setShown] = useState(6);
   const [mine, setMine] = useState<Record<string, boolean>>({}); // demo mode votes
   const group = trip.mode === "group";
-  const choose = (name: string) => update({ dest: name, hotel: "", step: "hotel" });
+  const choose = (name: string) => update({ dest: name, hotel: "", matched: false, step: "hotel" });
   const a = trip.answers;
   const [draft, setDraft] = useState<Answers>({ ...DEFAULT_ANSWERS, ...a });
   const [place, setPlace] = useState("");

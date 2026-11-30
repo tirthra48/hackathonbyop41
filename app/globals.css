@@ -28,6 +28,7 @@ h1, h2, h3 { text-wrap: balance; letter-spacing: -0.01em; }
 /* Trip map pins (Leaflet divIcons) */
 .trip-pin { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-sun); color: #fff; font: 600 13px/1 var(--font-sans); border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); }
 .trip-pin-hotel { background: var(--color-forest); }
+.trip-pin-arrival, .trip-pin-centre { background: #5a645d; }
 .trip-pin-dim { background: #b9b4a8; }
 .trip-pin-active { background: var(--color-cream); outline: 3px solid var(--color-sun); }
 button.trip-pin { cursor: pointer; }

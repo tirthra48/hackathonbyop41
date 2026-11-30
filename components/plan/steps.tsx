@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue } from "framer-motion";
-import { generatePlan } from "@/lib/ai";
+import { generatePlan, occupancy, simVote } from "@/lib/ai";
 import { MEMBERS, findDestination, hotelsFor, inr, type Destination, type Hotel as HotelT } from "@/lib/data";
 import type { Remote } from "@/lib/remote";
 import { copyText } from "@/lib/share";
 import { Trip, Step, average } from "@/lib/trip";
 import { Btn } from "../fx";
 import { Waiting } from "./Discover";
-import SwipeDeck from "./SwipeDeck";
+import SwipeDeck, { Photo } from "./SwipeDeck";
 
 export type StepProps = { trip: Trip; update: (p: Partial<Trip>) => void; go: (s: Step) => void; remote?: Remote };
 
@@ -64,20 +64,47 @@ export function Invite({ trip, update, go, remote }: StepProps) {
 // Solo budget cap: from discovery or the budget step. 0 = not set yet.
 export const soloCap = (trip: Trip, remote?: Remote) => (remote ? remote.view.budget.mine : trip.budgets.You) ?? 0;
 
-export function Hotel({ trip, update, remote }: StepProps) {
+export function Hotel({ trip, update, go, remote }: StepProps) {
   const dest = findDestination(trip.dest), hotels = hotelsFor(dest);
   const solo = trip.mode === "solo", cap = solo ? soloCap(trip, remote) : 0;
-  const nights = Math.max(1, trip.days - 1), share = trip.members.length > 1 ? 2 : 1;
+  const nights = Math.max(1, trip.days - 1), { rooms, people } = occupancy(trip.members.length);
+  const perPerson = (h: HotelT) => inr((h.rate * nights * rooms) / people);
+  const match = !solo && trip.matched ? hotels.find((h) => h.id === trip.hotel) : undefined;
+  // Demo mode: the sample members' likes are simulated, so a match is checked here as you swipe.
+  const demoVote = (id: string, like: boolean) => {
+    if (remote || solo) return;
+    if ((like ? 1 : 0) + trip.members.filter((m) => m !== "You" && simVote(m, id)).length >= 2) update({ hotel: id, matched: true });
+  };
+  if (match) return <Match hotel={match} nights={nights} perPerson={perPerson(match)} onContinue={() => go("budget")} />;
   // Solo with a cap goes straight to the itinerary: the budget was already given in discovery.
   const choose = (id: string, liked: string[] = []) => update({ hotel: id, liked, step: solo && cap ? "itinerary" : "budget" });
   return (
     <section>
       <Heading kicker="Step · Hotel" title={`Where to stay in ${dest.name}`} sub={`Sample hotels with estimated prices, not live listings or availability. ${trip.days} days = ${nights} ${nights === 1 ? "night" : "nights"}${cap ? ` · your cap ${inr(cap)}` : ""}.`} />
-      <SwipeDeck noun="hotel" members={trip.members} onPick={(id) => choose(id)}
+      <SwipeDeck noun="hotel" members={trip.members} onPick={(id) => choose(id)} onVote={demoVote}
         votes={remote && { likes: remote.view.likes.hotel, mine: remote.view.myVotes.hotel, vote: (id, like) => remote.vote("hotel", id, like), canPick: remote.view.isHost }}
         result={solo ? (liked, restart) => <Shortlist hotels={hotels.filter((h) => liked.includes(h.id))} {...{ dest, trip, cap, nights, restart }} onChoose={(id) => choose(id, liked)} /> : undefined}
         cards={hotels.map((h) => ({ id: h.id, title: h.name, photo: h.photo, photoNote: h.photoNote, badge: `★ ${h.rating}`, chips: h.perks,
-          details: [["Per night (est.)", inr(h.rate)], [`Stay, ${nights} nights${share > 1 ? " (twin share)" : ""}`, inr((h.rate * nights) / share)], ["Area", h.area], ["Rating", `★ ${h.rating} / 5`]] }))} />
+          details: [["Per night (est.)", inr(h.rate)], [`Your share, ${nights} nights (est.)`, perPerson(h)], ["Area", h.area], ["Rating", `★ ${h.rating} / 5`]] }))} />
+      <p className="mx-auto mt-6 max-w-md text-center text-xs text-muted">Sample nightly rates for one room. Your share = rate × nights × {rooms} {rooms === 1 ? "room" : "rooms"} ÷ {people} {people === 1 ? "traveller" : "travellers"} (up to 2 per room).</p>
+    </section>
+  );
+}
+
+// Group: the first hotel two members liked. Locked for everyone; only changing the destination clears it.
+function Match({ hotel: h, nights, perPerson, onContinue }: { hotel: HotelT; nights: number; perPerson: string; onContinue: () => void }) {
+  return (
+    <section className="mx-auto max-w-xl">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 160, damping: 16 }} className="overflow-hidden rounded-2xl border border-cream/15 bg-panel">
+        <Photo src={h.photo} note={h.photoNote} alt={h.name} className="h-56" />
+        <div className="p-6 text-center">
+          <h2 role="status" className="font-serif text-5xl">It’s a match!</h2>
+          <p className="mt-2 text-muted">Two of you liked the same hotel, so it’s now the group’s stay. Swiping is closed.</p>
+          <h3 className="mt-5 font-serif text-3xl">{h.name}</h3>
+          <p className="text-sm text-muted">{h.area} · ★ {h.rating} · {inr(h.rate)}/night (est.) · your share for {nights} {nights === 1 ? "night" : "nights"} {perPerson} (est.)</p>
+          <Btn className="mt-6" onClick={onContinue}>Continue to budget</Btn>
+        </div>
+      </motion.div>
     </section>
   );
 }
@@ -100,17 +127,13 @@ function Shortlist({ hotels, dest, trip, cap, nights, restart, onChoose }: { hot
           const stay = h.rate * nights, plan = cap ? generatePlan(dest, h, cap, trip.prefs, trip.days, 1) : null;
           return (
             <li key={h.id} className="glass flex flex-col overflow-hidden rounded-2xl">
-              <div className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={h.photo} alt={`${h.name} (representative photo)`} loading="lazy" decoding="async" className="h-40 w-full object-cover" />
-                <span className="absolute bottom-2 left-2 rounded bg-black/65 px-2 py-0.5 text-xs text-white">{h.photoNote}</span>
-              </div>
+              <Photo src={h.photo} note={h.photoNote} alt={h.name} className="h-40" />
               <div className="flex flex-1 flex-col p-5">
                 <h4 className="font-serif text-2xl">{h.name}</h4>
                 <p className="text-sm text-muted">{h.area} · ★ {h.rating}</p>
                 <dl className="mt-3 flex-1 space-y-1 text-sm">
-                  <div className="flex justify-between gap-3"><dt className="text-muted">Per night</dt><dd className="font-semibold tabular-nums">{inr(h.rate)}</dd></div>
-                  <div className="flex justify-between gap-3"><dt className="text-muted">Stay ({nights} nights)</dt><dd className="font-semibold tabular-nums">{inr(stay)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-muted">Per night (est.)</dt><dd className="font-semibold tabular-nums">{inr(h.rate)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-muted">Stay, 1 room × {nights} nights (est.)</dt><dd className="font-semibold tabular-nums">{inr(stay)}</dd></div>
                   {plan && <>
                     <div className="flex justify-between gap-3"><dt className="text-muted">Return travel</dt><dd className="tabular-nums">{inr(plan.breakdown.travel)}</dd></div>
                     <div className="flex justify-between gap-3"><dt className="text-muted">Left for meals, transport, activities</dt><dd className="tabular-nums">{inr(cap - stay - plan.breakdown.travel)}</dd></div>

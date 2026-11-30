@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { alternatives, generatePlan, type Plan } from "@/lib/ai";
 import { Destination, Hotel, TAGS, Tag, findDestination, hotelsFor, inr } from "@/lib/data";
-import { PLACES } from "@/lib/places";
+import { PLACES, findPlace, type Pt } from "@/lib/places";
 import { average } from "@/lib/trip";
 import dynamic from "next/dynamic";
-import type { MapStop } from "./TripMap";
+import type { Mark, MapStop } from "./TripMap";
 import { Btn } from "../fx";
 import { Waiting } from "./Discover";
 import { Heading, StepProps, soloCap } from "./steps";
@@ -15,18 +15,26 @@ export const TripMap = dynamic(() => import("./TripMap"), { ssr: false, loading:
 
 const PARTS = [["stay", "Stay", "#2f4a3a"], ["travel", "Return travel", "#6f8f7a"], ["food", "Meals", "#a4522c"], ["local", "Local transport", "#b8a27a"], ["activities", "Activities", "#c99a5b"], ["buffer", "Buffer (10% of daily spend)", "#9aa39c"]] as const;
 
-// Pins only for stops with checked coordinates (lib/places.ts); the rest stay in the list without one.
-export function mapStops(plan: Plan, dest: Destination, hotel: Hotel) {
-  const places = PLACES[dest.id], area = places?.areas[hotel.area];
+// Pins only for checked coordinates (lib/places.ts); the rest stay in the lists without one.
+// `centre` is a looked-up point for a custom destination (no catalogue coordinates).
+export function mapStops(plan: Plan, dest: Destination, hotel: Hotel, centre?: Pt | null) {
+  const places = PLACES[dest.id], hotelPt = places?.areas[hotel.area], arrival = places?.arrival;
   const stops: MapStop[] = [];
   plan.days.forEach((d) => d.slots.forEach((x, i) => { const p = places?.stops[x.title]; if (p) stops.push({ key: `slot-${d.n}-${i}`, n: stops.length + 1, day: d.n, title: x.title, place: p.place, lat: p.lat, lng: p.lng }); }));
-  return { stops, mapHotel: area && { name: hotel.name, place: area.place, lat: area.lat, lng: area.lng } };
+  const last = plan.days.length;
+  // Fixed markers for a day (0 = all days). The arrival point only shows on the first and last day.
+  const marks = (day: number): Mark[] => [
+    ...(hotelPt ? [{ key: "hotel", text: "H", cls: "trip-pin-hotel", title: `Hotel area: ${hotelPt.place} (approximate; ${hotel.name} is sample data)`, lat: hotelPt.lat, lng: hotelPt.lng }] : []),
+    ...(arrival && (day === 1 || day === last) ? [{ key: "arrival", text: "✈", cls: "trip-pin-arrival", title: `Suggested arrival point: ${arrival.place}`, lat: arrival.lat, lng: arrival.lng }] : []),
+    ...(!places && centre ? [{ key: "centre", text: "•", cls: "trip-pin-centre", title: `${dest.name}: approximate location (${centre.place})`, lat: centre.lat, lng: centre.lng }] : []),
+  ];
+  return { stops, hotelPt, arrival, marks, has: stops.length > 0 || !!hotelPt || !!arrival || (!places && !!centre) };
 }
 
 export function CostBreakdown({ plan, hotel }: { plan: Plan; hotel: Hotel }) {
   const b = plan.breakdown, days = plan.days.length;
   const note: Record<string, string> = {
-    stay: `${inr(plan.rate)} × ${plan.nights} nights${plan.share > 1 ? " ÷ 2 (twin share)" : ""}`,
+    stay: `${inr(plan.rate)}/room × ${plan.nights} nights${plan.rooms ? ` × ${plan.rooms} ${plan.rooms === 1 ? "room" : "rooms"} ÷ ${plan.travellers} ${plan.travellers === 1 ? "traveller" : "travellers"}` : plan.share! > 1 ? " ÷ 2 (twin share)" : ""}`,
     food: `${inr(plan.perDay.food)} × ${days} days`, local: `${inr(plan.perDay.local)} × ${days} days`,
   };
   return (
@@ -69,12 +77,18 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
   return 12742 * Math.asin(Math.sqrt(x));
 };
 
-// Compact panel for one day: stops in plan order (hotel for arrival/check-out), with suggested transfers between mapped stops.
-function DayPanel({ d, stops, mapHotel, active, onPick }: { d: Plan["days"][number]; stops: MapStop[]; mapHotel?: { lat: number; lng: number }; active: string; onPick: (s: MapStop) => void }) {
-  const rows = d.slots.map((x, i) => {
-    const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key), atHotel = /^(Arrive|Check out)/.test(x.title);
-    return { key, x, stop, pt: atHotel ? mapHotel : stop, mark: atHotel && mapHotel ? "H" : stop ? String(stop.n) : "" };
-  });
+// Compact panel for one day: arrival point, hotel and stops in plan order, with straight-line transfer estimates between mapped points.
+type Row = { key: string; time: string; title: string; cost: string; suggested?: boolean; stop?: MapStop; pt?: { lat: number; lng: number }; mark: string };
+function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Plan["days"][number]; last: number; stops: MapStop[]; hotelPt?: Pt; arrival?: Pt; active: string; onPick: (s: MapStop) => void }) {
+  const travel = "In travel cost";
+  const rows: Row[] = [
+    ...(arrival && d.n === 1 ? [{ key: "arrive", time: "Arrival", title: `Suggested arrival point: ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
+    ...d.slots.map((x, i) => {
+      const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key), atHotel = /^(Arrive|Check out)/.test(x.title);
+      return { key, time: x.time, title: x.title, cost: x.cost ? inr(x.cost) : "Free", suggested: x.suggested, stop, pt: atHotel ? hotelPt : stop, mark: atHotel && hotelPt ? "H" : stop ? String(stop.n) : "" };
+    }),
+    ...(arrival && d.n === last ? [{ key: "depart", time: "Departure", title: `Depart via ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
+  ];
   return (
     <div className="text-sm">
       <p className="font-serif text-xl leading-snug"><span className="text-sun">Day {d.n}</span> · {d.theme}</p>
@@ -85,9 +99,9 @@ function DayPanel({ d, stops, mapHotel, active, onPick }: { d: Plan["days"][numb
             <li key={r.key}>
               {dist != null && <p className="my-1 ml-3 border-l-2 border-dashed border-cream/25 py-1 pl-4 text-xs text-muted">{dist < 0.5 ? "Same area" : `Suggested transfer · about ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km straight-line (estimate, not a route)`}</p>}
               <button type="button" disabled={!r.stop} onClick={() => r.stop && onPick(r.stop)} className={`flex w-full items-start gap-3 rounded-lg p-1.5 text-left ${r.key === active ? "bg-sun/10" : ""} ${r.stop ? "hover:bg-cream/5" : "cursor-default"}`}>
-                <span className={`trip-pin shrink-0 ${r.mark === "H" ? "trip-pin-hotel" : r.mark ? "" : "trip-pin-dim"}`} style={{ width: 24, height: 24, fontSize: 11 }} aria-hidden>{r.mark || "·"}</span>
-                <span className="min-w-0 flex-1"><b className="text-gold">{r.x.time}</b> · {r.x.title}{r.x.suggested && <span className="ml-1 text-xs text-sun">(Suggested)</span>}</span>
-                <span className="shrink-0 tabular-nums text-muted">{r.x.cost ? inr(r.x.cost) : "Free"}</span>
+                <span className={`trip-pin shrink-0 ${r.mark === "H" ? "trip-pin-hotel" : r.mark === "✈" ? "trip-pin-arrival" : r.mark ? "" : "trip-pin-dim"}`} style={{ width: 24, height: 24, fontSize: 11 }} aria-hidden>{r.mark || "·"}</span>
+                <span className="min-w-0 flex-1"><b className="text-gold">{r.time}</b> · {r.title}{r.suggested && <span className="ml-1 text-xs text-sun">(Suggested)</span>}{!r.pt && <span className="ml-1 text-xs text-muted">(not on map)</span>}</span>
+                <span className="shrink-0 text-right tabular-nums text-muted">{r.cost}</span>
               </button>
             </li>
           );
@@ -108,9 +122,15 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
   const [list, setList] = useState(false);
   const [three, setThree] = useState(false);
   const [note, setNote] = useState("");
-  const { stops, mapHotel } = mapStops(plan, dest, hotel);
+  const [centre, setCentre] = useState<Pt | null | undefined>(dest.id === "custom" ? undefined : null); // undefined = looking up
+  useEffect(() => {
+    if (dest.id !== "custom") return;
+    let alive = true;
+    findPlace(dest.name).then((p) => { if (alive) setCentre(p); });
+    return () => { alive = false; };
+  }, [dest.id, dest.name]);
+  const { stops, hotelPt, arrival, marks, has: hasMap } = mapStops(plan, dest, hotel, centre);
   const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;
-  const hasMap = stops.length > 0 || !!mapHotel;
   const mapView = hasMap && !list;
   const d = plan.days.find((x) => x.n === day) ?? plan.days[0];
   const pick = (x: MapStop) => { setDay(x.day); setActive(x.key); };
@@ -148,14 +168,14 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
         <section aria-label="Trip map" className="no-print">
           <div className="relative lg:h-[34rem]">
             <div className="h-80 overflow-hidden rounded-xl border border-cream/15 sm:h-[26rem] lg:h-full">
-              {three ? <Terrain3D hotel={mapHotel} stops={stops} day={day} active={active} onPick={pick} onFail={() => { setThree(false); setNote("3D terrain isn't available on this device, so the 2D map is shown."); }} />
-                : <TripMap hotel={mapHotel} stops={stops} day={day} active={active} onPick={pick} className="h-full border-0" />}
+              {three ? <Terrain3D marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} onFail={() => { setThree(false); setNote("3D terrain isn't available on this device, so the 2D map is shown."); }} />
+                : <TripMap marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} className="h-full border-0" />}
             </div>
             <div data-map-panel className="glass mt-3 rounded-xl p-4 lg:absolute lg:right-3 lg:top-3 lg:z-[500] lg:mt-0 lg:max-h-[calc(100%-1.5rem)] lg:w-[22rem] lg:overflow-y-auto lg:shadow-lg">
-              <DayPanel d={d} stops={stops} mapHotel={mapHotel} active={active} onPick={pick} />
+              <DayPanel d={d} last={plan.days.length} stops={stops} hotelPt={hotelPt} arrival={arrival} active={active} onPick={pick} />
             </div>
           </div>
-          <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan · dashed line = stop order, not directions. Return travel to {dest.name} is a cost estimate only; no flight, terminal or route details are included. Stops without checked coordinates have no pin.</p>
+          <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan · ✈ suggested arrival point (the usual airport or station; return travel is a cost estimate and nothing is booked) · dashed line = stop order, not directions. No routing data is used, so distances are straight-line estimates. Stops without checked coordinates stay in the list without a pin.{centre && <> The {dest.name} pin is an approximate location from OpenStreetMap.</>}</p>
         </section>
       )}
       <ol className={`space-y-4 ${mapView ? "hidden print:block" : ""}`}>

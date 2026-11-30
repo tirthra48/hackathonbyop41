@@ -2,10 +2,10 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import type * as ML from "maplibre-gl";
-import { panelPad, type MapHotel, type MapStop } from "./TripMap";
+import { panelPad, type Mark, type MapStop } from "./TripMap";
 
 // Optional 3D terrain view (MapLibre + open AWS Terrain Tiles). Same pins as the 2D map; calls onFail when WebGL or tiles fail.
-export default function Terrain3D({ hotel, stops, day, active, onPick, onFail }: { hotel?: MapHotel; stops: MapStop[]; day: number; active: string; onPick: (s: MapStop) => void; onFail: () => void }) {
+export default function Terrain3D({ marks: fixed, stops, day, active, onPick, onFail }: { marks: Mark[]; stops: MapStop[]; day: number; active: string; onPick: (s: MapStop) => void; onFail: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<{ ml: typeof ML; m: ML.Map; marks: ML.Marker[] } | null>(null);
   const pick = useRef(onPick), fail = useRef(onFail), redraw = useRef(() => {});
@@ -22,7 +22,7 @@ export default function Terrain3D({ hotel, stops, day, active, onPick, onFail }:
       if (click) e.onclick = click;
       marks.push(new ml.Marker({ element: e }).setLngLat([lng, lat]).addTo(m));
     };
-    if (hotel) { add(hotel.lng, hotel.lat, "H", "trip-pin-hotel", `Hotel area: ${hotel.place} (approximate)`); b.extend([hotel.lng, hotel.lat]); }
+    for (const k of fixed) { add(k.lng, k.lat, k.text, k.cls, k.title); b.extend([k.lng, k.lat]); }
     for (const s of stops) {
       add(s.lng, s.lat, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim", `${s.n}. ${s.title} — ${s.place}`, () => pick.current(s));
       if (on(s)) b.extend([s.lng, s.lat]);
@@ -38,7 +38,7 @@ export default function Terrain3D({ hotel, stops, day, active, onPick, onFail }:
       try {
         ml.setWorkerUrl("/maplibre-gl-worker.mjs"); // copied to public/ by the postinstall script; bundlers miss its default URL
         const m = new ml.Map({
-          container: el.current, center: [77.18, 32.26], zoom: 11, pitch: 60, bearing: -20, maxPitch: 75, cooperativeGestures: true,
+          container: el.current, center: [(fixed[0] ?? stops[0]).lng, (fixed[0] ?? stops[0]).lat], zoom: 11, pitch: 60, bearing: -20, maxPitch: 75, cooperativeGestures: true,
           style: {
             version: 8,
             sources: {
@@ -56,8 +56,9 @@ export default function Terrain3D({ hotel, stops, day, active, onPick, onFail }:
       } catch { fail.current(); } // no WebGL
     }, () => fail.current());
     return () => { alive = false; map.current?.m.remove(); map.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount once; draw() keeps markers in sync
   }, []);
-  const sig = JSON.stringify([hotel, stops, day, active]);
+  const sig = JSON.stringify([fixed, stops, day, active]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [sig]);
 

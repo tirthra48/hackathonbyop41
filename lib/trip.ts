@@ -10,6 +10,7 @@ export type Trip = {
   dest: string; hotel: string; prefs: Tag[];
   answers?: Answers | null; // discovery answers; empty → ask the questions
   liked?: string[]; // hotels liked in the last solo swipe session (for cheaper-hotel suggestions)
+  matched?: boolean; // group: `hotel` was locked by the first hotel two members liked
 };
 const KEY = "wandrly-trip-v1"; // demo mode only
 

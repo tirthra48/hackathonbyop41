@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 
 export type MapStop = { key: string; n: number; day: number; title: string; place: string; lat: number; lng: number };
-export type MapHotel = { name: string; place: string; lat: number; lng: number };
+// Fixed markers that aren't numbered stops: hotel area (H), suggested arrival point (✈), custom destination centre (•).
+export type Mark = { key: string; text: string; cls: string; title: string; lat: number; lng: number };
 
 // Room for the day panel that overlays the map on wide screens (ItineraryView), so no pin hides under it.
 export const panelPad = () => (document.querySelector("[data-map-panel]") && matchMedia("(min-width: 1024px)").matches ? 370 : 0);
@@ -13,7 +14,7 @@ const pin = (L: typeof Leaflet, text: string, cls: string) =>
   L.divIcon({ className: "", html: `<span class="trip-pin ${cls}">${text}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] });
 
 // Read-only map: pins and a dashed "Stop order" line for the selected day. Not routing.
-export default function TripMap({ hotel, stops, day, onPick, active = "", className = "h-80 lg:h-[28rem]" }: { hotel?: MapHotel; stops: MapStop[]; day: number; onPick: (s: MapStop) => void; active?: string; className?: string }) {
+export default function TripMap({ marks, stops, day, onPick, active = "", className = "h-80 lg:h-[28rem]" }: { marks: Mark[]; stops: MapStop[]; day: number; onPick: (s: MapStop) => void; active?: string; className?: string }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<{ L: typeof Leaflet; m: Leaflet.Map; layer: Leaflet.LayerGroup } | null>(null);
   const pick = useRef(onPick), redraw = useRef(() => {});
@@ -24,10 +25,7 @@ export default function TripMap({ hotel, stops, day, onPick, active = "", classN
     layer.clearLayers();
     const on = (s: MapStop) => !day || s.day === day;
     const focus: Leaflet.LatLngExpression[] = [];
-    if (hotel) {
-      L.marker([hotel.lat, hotel.lng], { icon: pin(L, "H", "trip-pin-hotel"), title: `Hotel area: ${hotel.place} (approximate, ${hotel.name})`, keyboard: true }).addTo(layer);
-      focus.push([hotel.lat, hotel.lng]);
-    }
+    for (const k of marks) { L.marker([k.lat, k.lng], { icon: pin(L, k.text, k.cls), title: k.title, keyboard: true }).addTo(layer); focus.push([k.lat, k.lng]); }
     for (const s of stops) {
       const mk = L.marker([s.lat, s.lng], { icon: pin(L, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim"), title: `${s.n}. ${s.title} — ${s.place}`, zIndexOffset: on(s) ? 1000 : 0, keyboard: true }).addTo(layer);
       mk.on("click", () => pick.current(s));
@@ -56,7 +54,7 @@ export default function TripMap({ hotel, stops, day, onPick, active = "", classN
     return () => { alive = false; ro?.disconnect(); map.current?.m.remove(); map.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const sig = JSON.stringify([hotel, stops, day, active]); // redraw only when the pins really change, so panning isn't reset
+  const sig = JSON.stringify([marks, stops, day, active]); // redraw only when the pins really change, so panning isn't reset
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [sig]);
 

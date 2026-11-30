@@ -26,7 +26,7 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply both migrations in `supabase/migrations/`, in order: `20261129000000_init.sql`, then `20261129000100_api_grants.sql` (new Supabase projects need this grant for the API). Paste each into **SQL Editor → Run**, or use `npx supabase link --project-ref <ref>` and then `npx supabase db push`.
+2. Apply the three migrations in `supabase/migrations/`, in order: `20261129000000_init.sql`, `20261129000100_api_grants.sql` (new Supabase projects need this grant for the API), then `20261130000000_hotel_match.sql` (group hotel match). The API's hotel votes need the last one, so apply it before deploying this API version. Paste each into **SQL Editor → Run**, or use `npx supabase link --project-ref <ref>` and then `npx supabase db push`.
 3. **Authentication → Sign In / Providers:** keep **Email** enabled (optional magic-link sign-in) and turn on **Allow anonymous sign-ins** (powers "Continue as guest"). Before a public launch, also enable CAPTCHA there so bots cannot mass-create guest accounts.
 4. **Authentication → URL Configuration:** set Site URL to `http://localhost:3000`. Add redirect URLs `http://localhost:3000/**` and `http://<your-LAN-IP>:3000/**`.
 5. **Project Settings → API keys:** copy the values into the env files.
@@ -74,10 +74,21 @@ If Windows asks, allow Node through the firewall on private networks.
 1. **Landing:** the Spiti Valley photo, with Solo and Group on the first screen.
 2. **Solo → Surprise me:** India, Mumbai → *Within India* → *Relaxed* + beach and food → December, 4 days → *Show places*. Each card gives a reason, an estimated cost and its best months. Try *See more*, then *Edit preferences* → *Abroad*, *Adventurous*, mountains → Nepal, Bhutan and others. Pick *Abroad* + *Under ₹30,000* to see the hint about which filter to broaden.
 3. **Solo hotels:** Manali with *Under ₹30,000* → like all four hotels → the shortlist shows each one's nightly price, stay and trip estimate → *Use this hotel* → the itinerary fits ₹30,000. Edit the budget to ₹20,000 to see the options to pick a cheaper liked hotel or a shorter stay. *I know where I'm going* skips the questions.
-4. **Group (connected):** create a trip and open the invite on a second phone. Both members vote on the shortlist, then the host chooses. Hotels are swiped and voted on the same way.
+4. **Group (connected):** create a trip and open the invite on a second phone. Both members vote on the shortlist, then the host chooses. Hotels are swiped: the first hotel two members like is locked for everyone ("It's a match!", saved in the database, so it survives a refresh), then anyone can continue to the budget.
 5. **Budget:** each person saves their own amount. The average stays hidden until 3 are in. Reload to show it persists.
 6. **Itinerary:** the host generates the plan. It opens on the map: pick a day to see its numbered stops, the hotel and straight-line transfer estimates. *List view* shows every day; *3D terrain* tilts the Manali map (2D if WebGL is missing). Totals add up, and the plan flags when it's over budget.
 7. **Share:** *Share itinerary PDF* opens the phone's share menu (pick WhatsApp); *Download PDF* works everywhere. The PDF has no budgets or member details. The read-only link and print view are still there. **Recap:** add photos and record a video (stays on the device).
+
+## Where prices come from
+
+Every amount is a per-person INR estimate; nothing is a live rate.
+
+- **Hotels:** fixed sample nightly room rates in `lib/data.ts` (`HOTELS`) for Goa, Bali, Manali, Jaipur and Dubai. Other places use `genericHotels`, a rule that scales four rates by the destination's daily cost. Stay per person = rate × nights × rooms ÷ travellers, with up to 2 travellers per room (3 people = 2 rooms), in `generatePlan` (`lib/ai.ts`).
+- **Travel:** one fixed return-travel figure per destination (`transport` in `lib/data.ts`), from a major Indian city.
+- **Food and local transport:** rule-based from the destination's `foodPerDay` (meals = foodPerDay, ×1.25 with the food interest; local transport = 40%, or 20% when trimming), in `lib/ai.ts`.
+- **Activities:** fixed sample costs per activity in `lib/data.ts`. Claude's suggestions (optional) only fill free slots and are always ₹0.
+- **Buffer:** 10% of food, local transport and activities.
+- **Discovery estimates** ("≈ ₹… for N days") use `transport + perDay × days` (`estimate` in `lib/data.ts`).
 
 ## Notes
 

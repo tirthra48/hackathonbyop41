@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { DESTINATIONS, findDestination, hotelsFor, seasonLabel } from "./data.ts";
 import { DEFAULT_ANSWERS, rank } from "./discover.ts";
 import { alternatives, generatePlan } from "./ai.ts";
+import { PLACES } from "./places.ts";
+import { existsSync } from "node:fs";
 
 assert.ok(DESTINATIONS.length >= 24, "catalogue has at least 24 places");
 assert.equal(new Set(DESTINATIONS.map((d) => d.id)).size, DESTINATIONS.length, "unique ids");
@@ -56,3 +58,27 @@ const alt = alternatives(manali, snow, 20000, ["food"], 5, 1, [snow, hostel]);
 console.log("Manali ₹20k over by", over20.over, "→ hostel total", alt.hotels[0]?.plan.total, "| shorter", alt.shorter?.days, "days", alt.shorter?.plan.total);
 assert.equal(alt.hotels[0].hotel.id, hostel.id); assert.equal(alt.hotels[0].plan.over, 0); assert.ok(alt.shorter && alt.shorter.days < 5);
 console.log("ok");
+
+// Maps: every catalogue place has checked coordinates, an arrival point, and only keys that match its data.
+const near = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180)) * 111 < 800;
+let pins = 0;
+for (const d of DESTINATIONS) {
+  const p = PLACES[d.id];
+  assert.ok(p?.arrival, `${d.name} has an arrival point`);
+  const stops = Object.entries(p.stops);
+  assert.ok(stops.length > 0, `${d.name} has mapped stops`);
+  for (const [t, pt] of stops) { assert.ok(d.activities.some((x) => x.title === t), `${d.name}: "${t}" is a real activity`); assert.ok(near(pt, p.arrival!), `${d.name}: ${t} is near the trip`); assert.match(pt.osm, /^(node|way|relation)\/\d+$/); }
+  for (const a of Object.keys(p.areas)) assert.ok(hotelsFor(d).some((h) => h.area === a), `${d.name}: area ${a} has a hotel`);
+  pins += stops.length;
+  // Hotel photos: distinct within the deck, never the destination photo, and the file exists.
+  const photos = hotelsFor(d).map((h) => h.photo);
+  assert.equal(new Set(photos).size, photos.length, `${d.name}: no repeated hotel photo`);
+  assert.ok(photos.every((x) => x !== d.photo && existsSync(new URL(`../public${x}`, import.meta.url))), `${d.name}: hotel photos are hotel images`);
+}
+console.log(`maps: ${DESTINATIONS.length}/${DESTINATIONS.length} places mapped, ${pins} activity pins`);
+
+// Rooms: up to 2 per room, so 3 travellers take 2 rooms and each pays a third of 2 rooms.
+const three = generatePlan(manali, snow, 0, [], 4, 3);
+assert.deepEqual([three.rooms, three.travellers], [2, 3]); assert.equal(three.breakdown.stay, Math.round((4200 * 3 * 2) / 3));
+assert.equal(generatePlan(manali, snow, 0, [], 4, 2).breakdown.stay, 4200 * 3 / 2);
+console.log("ok: maps, photos, rooms");

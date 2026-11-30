@@ -106,9 +106,12 @@ app.post("/api/invites/:code/join", async (req, res) => {
 
 app.get("/api/trips/:id", load(), (_req, res) => send(res));
 
-// Host-only trip edits. Every field is checked against the catalogue or a range.
-app.patch("/api/trips/:id", load(true), async (req, res) => {
+// Host-only trip edits, except that any member may move a matched group on from Hotel to Budget.
+// Every field is checked against the catalogue or a range.
+app.patch("/api/trips/:id", load(), async (req, res) => {
   const b = req.body ?? {}, trip = res.locals.trip, p: Record<string, unknown> = {};
+  const onToBudget = Object.keys(b).join() === "step" && b.step === "budget" && trip.step === "hotel" && !!trip.hotel_matched_at;
+  if (trip.host_id !== (res.locals.user as User).id && !onToBudget) fail(403, "Only the host can do that.");
   if ("name" in b) p.name = str(b.name, 60);
   if ("step" in b) p.step = STEPS.includes(b.step) ? b.step : fail(400, "Unknown step.");
   if ("days" in b) p.days = int(b.days, 2, 14);
@@ -117,10 +120,11 @@ app.patch("/api/trips/:id", load(true), async (req, res) => {
   if ("answers" in b) p.answers = b.answers === null ? null : cleanAnswers(b.answers);
   if ("dest" in b) {
     const d = str(b.dest, 40);
-    Object.assign(p, { dest: d ? findDestination(d).name : "", hotel: "", itinerary: null });
+    Object.assign(p, { dest: d ? findDestination(d).name : "", hotel: "", hotel_matched_at: null, itinerary: null });
     must(await admin!.from("votes").delete().eq("trip_id", trip.id).eq("kind", "hotel")); // hotel ids repeat across places
   }
   if ("hotel" in b) {
+    if (trip.hotel_matched_at && !("dest" in b)) fail(409, "The group already matched on a hotel.");
     const dest = findDestination(String(p.dest ?? trip.dest));
     p.hotel = b.hotel === "" || hotelsFor(dest).some((h) => h.id === b.hotel) ? b.hotel : fail(400, "Unknown hotel for this destination.");
   }
@@ -145,7 +149,11 @@ app.put("/api/trips/:id/votes", load(), async (req, res) => {
   const kind = req.body?.kind, option = str(req.body?.option, 40);
   const valid = kind === "destination" ? DESTINATIONS.some((d) => d.id === option) : kind === "hotel" ? hotelsFor(findDestination(trip.dest)).some((h) => h.id === option) : false;
   if (!valid || typeof req.body?.liked !== "boolean") fail(400, "Unknown option to vote on.");
-  must(await admin!.from("votes").upsert({ trip_id: trip.id, user_id: user.id, kind, option_id: option, liked: req.body.liked }, { onConflict: "trip_id,user_id,kind,option_id" }));
+  if (kind === "hotel") {
+    // One transaction locks the trip row: the first two-member match wins and later votes can't replace it.
+    must(await admin!.rpc("cast_hotel_vote", { p_trip: trip.id, p_user: user.id, p_option: option, p_liked: req.body.liked }));
+    res.locals.trip = must(await admin!.from("trips").select("*").eq("id", trip.id).single());
+  } else must(await admin!.from("votes").upsert({ trip_id: trip.id, user_id: user.id, kind, option_id: option, liked: req.body.liked }, { onConflict: "trip_id,user_id,kind,option_id" }));
   await send(res);
 });
 

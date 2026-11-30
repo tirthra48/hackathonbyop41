@@ -12,7 +12,7 @@ export const supabase = url && key ? createClient(url, key) : null;
 export const CONNECTED = !!supabase;
 
 export type View = {
-  trip: { id: string; mode: Trip["mode"]; name: string; invite_code: string; step: Step; answers: Answers | null; prefs: Tag[]; dest: string; hotel: string; days: number; start_date: string | null; itinerary: Plan | null };
+  trip: { id: string; mode: Trip["mode"]; name: string; invite_code: string; step: Step; answers: Answers | null; prefs: Tag[]; dest: string; hotel: string; hotel_matched_at: string | null; days: number; start_date: string | null; itinerary: Plan | null };
   isHost: boolean;
   members: { id: string; name: string; isHost: boolean; isMe: boolean }[];
   likes: Record<"destination" | "hotel", Record<string, number>>;
@@ -45,7 +45,7 @@ export function useSession() {
 
 export const toTrip = (v: View): Trip => ({
   mode: v.trip.mode, step: v.trip.step, name: v.trip.name, start: v.trip.start_date ?? "", days: v.trip.days,
-  members: v.members.map((m) => (m.isMe ? "You" : m.name)), budgets: {}, dest: v.trip.dest, hotel: v.trip.hotel, prefs: v.trip.prefs, answers: v.trip.answers,
+  members: v.members.map((m) => (m.isMe ? "You" : m.name)), budgets: {}, dest: v.trip.dest, hotel: v.trip.hotel, matched: !!v.trip.hotel_matched_at, prefs: v.trip.prefs, answers: v.trip.answers,
 });
 
 // Polls the shared trip every 3 s. Local edits are applied at once and sent (debounced) to the API.
@@ -68,7 +68,7 @@ export function useRemoteTrip(id: string) {
   const update = useCallback((p: Partial<Trip>) => {
     const body: Record<string, unknown> = {};
     for (const k of ["name", "step", "days", "start", "prefs", "answers", "dest", "hotel"] as const) if (k in p) body[k] = p[k];
-    setView((v) => v && { ...v, trip: { ...v.trip, ...body, ...("start" in body && { start_date: (body.start as string) || null }), ...("dest" in body && { hotel: "", itinerary: null }) } });
+    setView((v) => v && { ...v, trip: { ...v.trip, ...body, ...("start" in body && { start_date: (body.start as string) || null }), ...("dest" in body && { hotel: "", hotel_matched_at: null, itinerary: null }) } });
     pending.current = { ...pending.current, ...body };
     clearTimeout(timer.current);
     timer.current = setTimeout(() => { const b = pending.current; pending.current = {}; run(`/api/trips/${id}`, { method: "PATCH", body: JSON.stringify(b) }); }, 400);

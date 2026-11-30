@@ -8,9 +8,22 @@ import { Btn } from "../fx";
 export type Votes = { likes: Record<string, number>; mine: Record<string, boolean>; vote: (id: string, like: boolean) => void; canPick: boolean };
 export type Card = { id: string; title: string; photo: string; photoNote?: string; pos?: string; badge?: string; chips?: string[]; details: [string, string][] };
 
+// Card photo with its label ("Representative photo"); a missing or broken image shows "Photo unavailable".
+export function Photo({ src, note, alt, pos, className = "h-56" }: { src?: string; note?: string; alt: string; pos?: string; className?: string }) {
+  const [bad, setBad] = useState(false);
+  if (!src || bad) return <div role="img" aria-label={`${alt}: photo unavailable`} className={`grid w-full place-items-center bg-cream/10 text-sm text-muted ${className}`}>Photo unavailable</div>;
+  return (
+    <div className="relative">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={`${alt}${note ? ` (${note.toLowerCase()})` : ""}`} draggable={false} loading="lazy" decoding="async" onError={() => setBad(true)} className={`w-full object-cover ${className}`} style={{ objectPosition: pos }} />
+      {note && <span className="absolute bottom-2 left-2 rounded bg-black/65 px-2 py-0.5 text-xs text-white">{note}</span>}
+    </div>
+  );
+}
+
 // Like/Skip through cards (buttons, keys ← →, or drag). Afterwards: `result` (e.g. a solo shortlist of this
 // session's likes) if given, otherwise the most-liked card with the group's vote bars.
-export default function SwipeDeck({ cards, members, noun, onPick, votes, result }: { cards: Card[]; members: string[]; noun: string; onPick: (id: string) => void; votes?: Votes; result?: (liked: string[], restart: () => void) => ReactNode }) {
+export default function SwipeDeck({ cards, members, noun, onPick, onVote, votes, result }: { cards: Card[]; members: string[]; noun: string; onPick: (id: string) => void; onVote?: (id: string, like: boolean) => void; votes?: Votes; result?: (liked: string[], restart: () => void) => ReactNode }) {
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
   const [mine, setMine] = useState<Record<string, boolean>>({});
@@ -23,10 +36,11 @@ export default function SwipeDeck({ cards, members, noun, onPick, votes, result 
     setDir(like ? 1 : -1);
     setMine((m) => ({ ...m, [c.id]: like }));
     votes?.vote(c.id, like);
+    onVote?.(c.id, like);
     const others = votes ? [] : members.filter((m) => m !== "You").map((m) => `${m} ${simVote(m, c.id) ? "👍" : "👎"}`);
     setLast(`You ${like ? "liked" : "skipped"} ${c.title}.${others.length ? " " + others.join(", ") : ""}`);
     setI(i + 1);
-  }, [i, cards, members, votes]);
+  }, [i, cards, members, votes, onVote]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -53,11 +67,7 @@ export default function SwipeDeck({ cards, members, noun, onPick, votes, result 
             drag="x" dragSnapToOrigin dragElastic={0.6} onDragEnd={(_, p) => p.offset.x > 110 ? vote(true) : p.offset.x < -110 ? vote(false) : undefined}
             className="absolute inset-0 cursor-grab touch-pan-y overflow-hidden rounded-3xl border border-cream/15 bg-panel shadow-lg active:cursor-grabbing"
           >
-            <div className="relative">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={c.photo} alt={`${c.title}${c.photoNote ? ` (${c.photoNote.toLowerCase()})` : ""}`} draggable={false} className="h-56 w-full object-cover" style={{ objectPosition: c.pos }} />
-              {c.photoNote && <span className="absolute bottom-2 left-2 rounded bg-black/65 px-2 py-0.5 text-xs text-white">{c.photoNote}</span>}
-            </div>
+            <Photo key={c.id} src={c.photo} note={c.photoNote} alt={c.title} pos={c.pos} />
             <div className="space-y-3 p-5">
               <div className="flex items-start justify-between gap-3"><h3 className="font-serif text-3xl">{c.title}</h3>{c.badge && <span className="rounded-full bg-gold/20 px-3 py-1 text-sm text-gold">{c.badge}</span>}</div>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">{c.details.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl>
@@ -88,8 +98,7 @@ function Tally({ cards, members, mine, noun, onPick, restart, votes }: { cards: 
   return (
     <div className="mx-auto max-w-xl">
       <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 160, damping: 14 }} className="overflow-hidden rounded-2xl border border-cream/15 bg-panel">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={best.c.photo} alt={best.c.title} className="h-48 w-full object-cover" style={{ objectPosition: best.c.pos }} />
+        <Photo src={best.c.photo} note={best.c.photoNote} alt={best.c.title} pos={best.c.pos} className="h-48" />
         <div className="p-6 text-center">
           <p className="text-sm font-semibold uppercase tracking-widest text-sun">{members.length > 1 ? "Most liked so far" : "Your pick"}</p>
           <h3 className="mt-1 font-serif text-4xl">{best.c.title}</h3>

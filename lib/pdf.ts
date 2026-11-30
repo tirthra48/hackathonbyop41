@@ -34,7 +34,7 @@ export function itineraryPdf(t: PdfTrip): jsPDF {
   para(t.name || `Trip to ${dest.name}`, 24, "bold");
   const dates = t.start ? `${day(t.start, 0)} to ${day(t.start, t.days - 1)}` : "Dates not set";
   para(`${dest.name}${dest.country ? `, ${dest.country}` : ""} · ${t.days} days · ${dates} · ${t.travellers} ${t.travellers === 1 ? "traveller" : "travellers"}`, 11, "normal", 60);
-  para(`Stay: ${hotel.name}, ${hotel.area} · ${plan.nights} ${plan.nights === 1 ? "night" : "nights"} at about ${rs(hotel.rate)}/night`, 11, "normal", 60);
+  para(`Stay: ${hotel.name}, ${hotel.area} · ${plan.nights} ${plan.nights === 1 ? "night" : "nights"} at about ${rs(hotel.rate)} per room per night${plan.rooms ? `, ${plan.rooms} ${plan.rooms === 1 ? "room" : "rooms"} for ${plan.travellers}` : ""} (sample rate)`, 11, "normal", 60);
   para(`Estimated cost: about ${rs(plan.total)} per person`, 12, "bold");
   y += 10;
 

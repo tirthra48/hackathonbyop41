@@ -7,7 +7,7 @@ import { CostBreakdown, DayCard, TripMap, mapStops } from "./plan/Itinerary";
 // The real itinerary pieces, fed a sample trip: Manali, Snowpeak Lodge, 4 days, ₹30,000 cap.
 const dest = findDestination("Manali"), hotel = hotelsFor(dest)[0];
 const plan = generatePlan(dest, hotel, 30000, ["mountains", "adventure"], 4, 1);
-const { stops, mapHotel } = mapStops(plan, dest, hotel);
+const { stops, marks } = mapStops(plan, dest, hotel);
 const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;
 
 export default function Preview() {
@@ -20,7 +20,7 @@ export default function Preview() {
       </div>
       <div>
         <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-muted">Trip map</p>
-        <TripMap hotel={mapHotel} stops={stops} day={0} onPick={(s) => setActive(s.key)} />
+        <TripMap marks={marks(0)} stops={stops} day={0} onPick={(s) => setActive(s.key)} />
         <p className="mt-2 text-xs text-muted">Numbered pins follow the plan; H marks the hotel area.</p>
       </div>
       <div>
