@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { Anthropic } from "@anthropic-ai/sdk";
 import type { Plan } from "../lib/ai.ts";
 import type { Destination, Hotel, Tag } from "../lib/data.ts";
 
