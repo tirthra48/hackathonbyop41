@@ -113,10 +113,21 @@ export const findDestination = (name: string): Destination => {
 };
 // Planning estimate per room-night by tier, scaled like the sample hotels by the destination's daily cost.
 const TIER_RATE: Record<Tier, number> = { budget: 1500, mid: 4000, upscale: 7000, luxury: 12000 };
-const real = (d: Destination): Hotel[] | undefined => REAL_HOTELS[d.id]?.map((h) => ({
-  id: h.id, name: h.name, area: h.area, placeId: h.placeId, tier: h.tier, perks: [], photo: "", photoNote: "",
-  rate: Math.round((TIER_RATE[h.tier] * d.perDay) / 5000 / 100) * 100,
-}));
+// Fallback for a real hotel when Google sends no photo (or it fails to load): a local, licensed photo of a hotel of that
+// tier, labelled "Representative photo". Picked in deck order so it's stable across reloads and never repeats in a deck.
+const LOOK: Record<Tier, HotelKind[]> = { luxury: ["resort", "villa", "heritage"], upscale: ["boutique", "heritage", "villa"], mid: ["city", "lodge", "boutique"], budget: ["hostel", "lodge", "city"] };
+const KINDS: HotelKind[] = ["resort", "boutique", "city", "hostel", "heritage", "villa", "lodge"];
+const real = (d: Destination): Hotel[] | undefined => {
+  const used = new Set<HotelKind>();
+  return REAL_HOTELS[d.id]?.map((h) => {
+    const kind = [...LOOK[h.tier], ...KINDS].find((k) => !used.has(k)) ?? LOOK[h.tier][0];
+    used.add(kind);
+    return {
+      id: h.id, name: h.name, area: h.area, placeId: h.placeId, tier: h.tier, perks: [], photo: `/img/hotels/${kind}.jpg`, photoNote: "Representative photo",
+      rate: Math.round((TIER_RATE[h.tier] * d.perDay) / 5000 / 100) * 100,
+    };
+  });
+};
 const samples = (d: Destination) => HOTELS[d.id] ?? genericHotels(d.name, d.perDay);
 export const hotelsFor = (d: Destination) => real(d) ?? samples(d);
 // Saved trips may still point at a sample hotel that real properties replaced: keep resolving it.

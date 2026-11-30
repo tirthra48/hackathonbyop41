@@ -19,8 +19,12 @@ const PARTS = [["stay", "Stay", "#2f4a3a"], ["travel", "Return travel", "#6f8f7a
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Map popover for the hotel pin: the same photo and record as the hotel cards.
 function hotelPopup(h: Hotel, real?: PlaceInfo | null) {
-  if (!real) return `<b>${esc(h.name)}</b><br><img src="${esc(h.photo)}" alt="" style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px"><small>${esc(h.photoNote)} · sample hotel, approximate area</small>`;
-  const photo = real.photo ? `<img src="${esc(real.photo.url)}" alt="${esc(real.name)}" referrerpolicy="no-referrer" style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px"><small>Photo: ${real.photo.authors.map((a) => `<a href="${esc(a.uri)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>`).join(", ")} · Google Maps</small><br>` : "<small>Photo unavailable</small><br>";
+  const img = (src: string, alt: string, extra = "") => `<img src="${esc(src)}" alt="${esc(alt)}" ${extra} style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px">`;
+  const fallback = `${img(h.photo, h.name)}<small>${esc(h.photoNote)}</small><br>`;
+  if (!real) return `<b>${esc(h.name)}</b><br>${fallback}<small>${h.placeId ? "Hotel details unavailable right now" : "Sample hotel, approximate area"}</small>`;
+  // Google's photo first; if it fails to load, swap in the same representative photo the hotel cards use.
+  const swap = `referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${esc(h.photo)}';this.nextElementSibling.textContent='${esc(h.photoNote)}'"`;
+  const photo = real.photo ? `${img(real.photo.url, real.name, swap)}<small>Photo: ${real.photo.authors.map((a) => `<a href="${esc(a.uri)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>`).join(", ")} · Google Maps</small><br>` : fallback;
   return `<b>${esc(real.name)}</b>${photo}<small>${esc(real.address)} · Google Maps · <a href="${esc(real.mapsUri)}" target="_blank" rel="noopener noreferrer">View listing</a></small>`;
 }
 

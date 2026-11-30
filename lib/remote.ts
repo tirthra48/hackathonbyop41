@@ -55,12 +55,19 @@ export function useRemoteTrip(id: string) {
   const pending = useRef<Record<string, unknown>>({});
   const busy = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Bumped on every local edit. A response to a request sent before the latest edit is stale (e.g. a background
+  // refresh that read the old step) and is dropped, so a forward step never bounces back.
+  const gen = useRef(0);
+  const [saving, setSaving] = useState(false); // a step change is on its way to the API
+  const current = (g: number) => g === gen.current && !Object.keys(pending.current).length;
 
   const run = useCallback(async (path: string, init?: RequestInit) => {
     busy.current++;
-    try { setView(await api(path, init)); setError(null); }
+    const g = gen.current;
+    try { const v = await api(path, init); if (current(g)) setView(v); setError(null); }
     catch (e) { setError({ status: e instanceof ApiError ? e.status : 0, text: msg(e) }); }
-    finally { busy.current--; }
+    finally { busy.current--; if (current(g)) setSaving(false); }
+     
   }, []);
   const poll = useCallback(() => { if (!busy.current && !Object.keys(pending.current).length) run(`/api/trips/${id}`); }, [id, run]);
   useEffect(() => { poll(); const t = setInterval(poll, 3000); return () => clearInterval(t); }, [poll]);
@@ -68,6 +75,8 @@ export function useRemoteTrip(id: string) {
   const update = useCallback((p: Partial<Trip>) => {
     const body: Record<string, unknown> = {};
     for (const k of ["name", "step", "days", "start", "prefs", "answers", "dest", "hotel"] as const) if (k in p) body[k] = p[k];
+    gen.current++;
+    if ("step" in body) setSaving(true);
     setView((v) => v && { ...v, trip: { ...v.trip, ...body, ...("start" in body && { start_date: (body.start as string) || null }), ...("dest" in body && { hotel: "", hotel_matched_at: null, itinerary: null }) } });
     pending.current = { ...pending.current, ...body };
     clearTimeout(timer.current);
@@ -75,7 +84,7 @@ export function useRemoteTrip(id: string) {
   }, [id, run]);
 
   return {
-    view, error, update,
+    view, error, update, saving,
     vote: (kind: "destination" | "hotel", option: string, liked: boolean) => run(`/api/trips/${id}/votes`, { method: "PUT", body: JSON.stringify({ kind, option, liked }) }),
     setBudget: (amount: number) => run(`/api/trips/${id}/budget`, { method: "PUT", body: JSON.stringify({ amount }) }),
     generate: () => run(`/api/trips/${id}/itinerary`, { method: "POST" }),

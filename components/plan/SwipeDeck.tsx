@@ -9,20 +9,21 @@ import { Btn } from "../fx";
 export type Votes = { likes: Record<string, number>; mine: Record<string, boolean>; vote: (id: string, like: boolean) => void; canPick: boolean };
 export type Card = { id: string; title: string; photo: string; photoNote?: string; placeId?: string; pos?: string; badge?: string; chips?: string[]; details: [string, string][] };
 
-// Card photo. Real hotels (placeId): that property's photo from Google Places with its author and Google Maps credit.
-// Sample hotels: a labelled representative photo. Missing or broken → "Photo unavailable".
+// Card photo. Real hotels (placeId): the property's own photo from Google Places with its author and Google Maps credit;
+// if Google has none or it fails to load, the hotel's local "Representative photo" (`src`). Nothing at all → "Photo unavailable".
 export function Photo({ src, note, placeId, alt, pos, className = "h-56" }: { src?: string; note?: string; placeId?: string; alt: string; pos?: string; className?: string }) {
-  const [bad, setBad] = useState(false);
+  const [bad, setBad] = useState<string[]>([]); // urls that failed to load
   const p = usePlace(placeId);
   if (placeId && p === undefined) return <div aria-hidden className={`w-full animate-pulse bg-cream/10 ${className}`} />;
-  const url = placeId ? p?.photo?.url : src;
-  if (!url || bad) return <div role="img" aria-label={`${alt}: photo unavailable`} className={`grid w-full place-items-center bg-cream/10 text-sm text-muted ${className}`}>Photo unavailable</div>;
-  const authors = (placeId && p?.photo?.authors) || [];
+  const google = placeId && p?.photo && !bad.includes(p.photo.url) ? p.photo : null;
+  const url = google?.url ?? (src && !bad.includes(src) ? src : "");
+  if (!url) return <div role="img" aria-label={`${alt}: photo unavailable`} className={`grid w-full place-items-center bg-cream/10 text-sm text-muted ${className}`}>Photo unavailable</div>;
+  const authors = google?.authors ?? [];
   return (
     <div className="relative">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt={`${alt}${note ? ` (${note.toLowerCase()})` : ""}`} draggable={false} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBad(true)} className={`w-full object-cover ${className}`} style={{ objectPosition: pos }} />
-      {placeId ? (
+      <img src={url} alt={`${alt}${note ? ` (${note.toLowerCase()})` : ""}`} draggable={false} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBad((b) => [...b, url])} className={`w-full object-cover ${className}`} style={{ objectPosition: pos }} />
+      {google ? (
         <span className="absolute bottom-2 left-2 right-2 truncate rounded bg-black/65 px-2 py-0.5 text-xs text-white">
           {authors.length > 0 && <>Photo: {authors.map((a, i) => <a key={a.uri + i} href={a.uri} target="_blank" rel="noopener noreferrer" className="underline">{a.name}</a>)} · </>}Google Maps
         </span>

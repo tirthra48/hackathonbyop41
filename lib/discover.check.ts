@@ -71,11 +71,11 @@ for (const d of DESTINATIONS) {
   for (const a of Object.keys(p.areas)) assert.ok((HOTELS[d.id] ?? []).some((h) => h.area === a), `${d.name}: area ${a} has a sample hotel`);
   pins += stops.length;
   // Hotel photos: distinct within the deck, never the destination photo, and the file exists.
-  const hs = hotelsFor(d), real = hs.filter((h) => h.placeId), photos = hs.filter((h) => !h.placeId).map((h) => h.photo);
+  const hs = hotelsFor(d), real = hs.filter((h) => h.placeId), photos = hs.map((h) => h.photo);
   // Real hotels: Google Place ID, no made-up rating, a tier estimate, short ids that fit trips.hotel.
-  assert.ok(real.every((h) => /^[\w-]{20,}$/.test(h.placeId!) && h.rating === undefined && h.rate > 0 && h.id.length <= 8 && !h.photo), `${d.name}: real hotel records`);
+  assert.ok(real.every((h) => /^[\w-]{20,}$/.test(h.placeId!) && h.rating === undefined && h.rate > 0 && h.id.length <= 8 && h.photoNote === "Representative photo"), `${d.name}: real hotel records`);
   assert.equal(new Set(hs.map((h) => h.placeId ?? h.id)).size, hs.length, `${d.name}: no duplicate property`);
-  // Sample hotels: distinct representative photos that exist, never the destination photo.
+  // Every deck (real hotels' fallbacks included): distinct local representative photos that exist, never the destination photo.
   assert.equal(new Set(photos).size, photos.length, `${d.name}: no repeated hotel photo`);
   assert.ok(photos.every((x) => x !== d.photo && existsSync(new URL(`../public${x}`, import.meta.url))), `${d.name}: hotel photos are hotel images`);
 }

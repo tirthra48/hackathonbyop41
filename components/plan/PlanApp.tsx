@@ -103,7 +103,7 @@ function RemoteTrip({ id }: { id: string }) {
   return (
     <>
       <Header onReset={() => { if (confirm("Start a new trip? This one stays saved for its members.")) { store.set(tripKey(trip.mode), ""); router.push(`/plan?mode=${trip.mode}&new=1`); } }} />
-      <p className="mx-auto mb-4 max-w-5xl px-5 text-sm text-muted">{r.view.isHost ? "You're the host" : "You're a member"} · {r.view.members.length} {r.view.members.length === 1 ? "traveller" : "travellers"} · saved{r.error && <span role="alert" className="ml-2 text-rose">· {r.error.text}</span>}</p>
+      <p className="mx-auto mb-4 max-w-5xl px-5 text-sm text-muted">{r.view.isHost ? "You're the host" : "You're a member"} · {r.view.members.length} {r.view.members.length === 1 ? "traveller" : "travellers"} · {r.saving ? <span role="status" className="font-semibold text-cream">Saving…</span> : "saved"}{r.error && <span role="alert" className="ml-2 text-rose">· {r.error.text}</span>}</p>
       <Flow p={{ trip, update: r.update, go, remote }} photos={photos} setPhotos={setPhotos} />
     </>
   );
@@ -183,7 +183,8 @@ function Flow({ p, photos, setPhotos }: { p: StepProps; photos: Photo[]; setPhot
           ))}
         </ol>
       </nav>
-      <main id="main" className="mx-auto max-w-5xl px-5 pb-24 pt-6">
+      {/* While a step change saves, ignore clicks so a double click can't hit the next step's buttons. */}
+      <main id="main" aria-busy={remote?.saving || undefined} className={`mx-auto max-w-5xl px-5 pb-24 pt-6 ${remote?.saving ? "pointer-events-none opacity-80" : ""}`}>
         {missing ? (
           <div role="alert" className="mx-auto max-w-md rounded-2xl border border-cream/15 p-8 text-center">
             <p>Something is missing from your trip.</p>{host && <Btn className="mt-4" onClick={() => go(missing)}>Go to {LABELS[missing]}</Btn>}
