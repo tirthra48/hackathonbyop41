@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { DESTINATIONS, HOTELS, findDestination, findHotel, hotelsFor, seasonLabel } from "./data.ts";
 import { DEFAULT_ANSWERS, rank } from "./discover.ts";
-import { alternatives, generatePlan } from "./ai.ts";
+import { alternatives, generatePlan, km } from "./ai.ts";
 import { PLACES } from "./places.ts";
 import { existsSync } from "node:fs";
 
@@ -91,3 +91,21 @@ assert.ok(hotelsFor(kerala).every((h) => h.placeId), "Kerala uses real hotels");
 assert.equal(findHotel(kerala, "x1").name, "Kerala Backwaters Grand Hotel", "old saved hotel id still resolves");
 console.log(`real hotels: ${DESTINATIONS.filter((d) => hotelsFor(d)[0].placeId).length} destinations`);
 console.log("ok: maps, photos, rooms, real hotels");
+
+// One area per day, across the catalogue: no day mixes checked stops more than 20 km apart (2 × the area radius),
+// with or without a tight budget; arrival and departure days hold at most one activity; totals still add up.
+for (const d of DESTINATIONS) for (const h of [hotelsFor(d)[0], ...(HOTELS[d.id] ?? []).slice(0, 1)]) for (const n of [3, 5, 7]) for (const budget of [0, 25000]) {
+  const p = generatePlan(d, h, budget, [], n, 2), pts = PLACES[d.id].stops;
+  for (const day of p.days) {
+    const at = day.slots.map((s) => pts[s.title]).filter(Boolean);
+    for (const a of at) for (const b of at) assert.ok(km(a, b) <= 20, `${d.name} day ${day.n}: ${km(a, b).toFixed(0)} km apart`);
+  }
+  for (const day of [p.days[0], p.days.at(-1)!]) assert.ok(day.slots.filter((s) => s.cost || pts[s.title] || d.activities.some((a) => a.title === s.title)).length <= 1, `${d.name}: light arrival/departure`);
+  const b = p.breakdown; assert.equal(b.stay + b.travel + b.food + b.local + b.activities + b.buffer, p.total);
+}
+// Goa: Baga with the nearby north beaches; Panjim with Old Goa/Fontainhas on a separate day.
+const goa = generatePlan(findDestination("Goa"), HOTELS.goa[0], 0, [], 5, 1), day = (t: string) => goa.days.find((x) => x.slots.some((s) => s.title === t))?.n;
+assert.equal(day("Jet-ski & parasailing at Baga"), day("Silent-disco night at Anjuna"), "Baga + Anjuna together");
+assert.equal(day("Old Goa churches & Fontainhas walk"), day("Fish-thali crawl in Panjim"), "Old Goa/Fontainhas + Panjim together");
+assert.notEqual(day("Jet-ski & parasailing at Baga"), day("Fish-thali crawl in Panjim"), "north beaches and Panjim on different days");
+console.log("ok: one area per day across", DESTINATIONS.length, "destinations");

@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import type { Plan } from "./ai.ts";
+import { travelText, type Plan } from "./ai.ts";
 import type { Destination, Hotel } from "./data.ts";
 
 // Itinerary PDF for sharing. Takes only trip-level data: no budgets, member names or emails.
@@ -51,6 +51,7 @@ export function itineraryPdf(t: PdfTrip): jsPDF {
       font(10.5, "normal", 90); doc.text(s.cost ? rs(s.cost) : "Free", R, y + 11, { align: "right" });
       y += lines.length * 14 + 4;
     }
+    if (d.travel) para(travelText(d.travel), 9.5, "normal", 110, M + 80, R - M - 80);
     para(`Food to try: ${d.meal}`, 9.5, "normal", 110, M + 80, R - M - 80);
     y += 8;
   }

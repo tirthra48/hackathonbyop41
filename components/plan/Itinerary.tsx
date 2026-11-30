@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { alternatives, generatePlan, type Plan } from "@/lib/ai";
+import { alternatives, generatePlan, hotelPoint, km, travelText, type Plan } from "@/lib/ai";
+import { STOP_PHOTOS } from "@/lib/stopPhotos";
 import { Destination, Hotel, TAGS, Tag, findDestination, findHotel, hotelsFor, inr } from "@/lib/data";
 import { PLACES, findPlace, type Pt } from "@/lib/places";
 import { usePlace, type PlaceInfo } from "@/lib/place";
@@ -17,9 +18,17 @@ export const TripMap = dynamic(() => import("./TripMap"), { ssr: false, loading:
 const PARTS = [["stay", "Stay", "#2f4a3a"], ["travel", "Return travel", "#6f8f7a"], ["food", "Meals", "#a4522c"], ["local", "Local transport", "#b8a27a"], ["activities", "Activities", "#c99a5b"], ["buffer", "Buffer (10% of daily spend)", "#9aa39c"]] as const;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+const pic = (src: string, alt: string, extra = "") => `<img src="${esc(src)}" alt="${esc(alt)}" ${extra} style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px">`;
+// Map popover for a numbered stop: name, day and time, and a photo of the actual place when one is verified.
+function stopPopup(destId: string, n: number, day: number, time: string, title: string, place: string, osm: string) {
+  const ph = STOP_PHOTOS[`${destId}|${title}`];
+  const photo = ph ? `${pic(ph.url, place, 'referrerpolicy="no-referrer" onerror="this.remove()"')}<small>Photo: ${link(ph.page, ph.author)}, ${esc(ph.license)} · Wikimedia Commons</small><br>` : "<br><small>No verified photo of this place yet.</small><br>";
+  return `<b>${n}. ${esc(title)}</b><br><small>Day ${day} · ${esc(time)}</small>${photo}<small>${esc(place)} · ${link(`https://www.openstreetmap.org/${osm}`, "OpenStreetMap")}</small>`;
+}
 // Map popover for the hotel pin: the same photo and record as the hotel cards.
 function hotelPopup(h: Hotel, real?: PlaceInfo | null) {
-  const img = (src: string, alt: string, extra = "") => `<img src="${esc(src)}" alt="${esc(alt)}" ${extra} style="width:100%;height:110px;object-fit:cover;margin:6px 0;border-radius:6px">`;
+  const img = pic;
   const fallback = `${img(h.photo, h.name)}<small>${esc(h.photoNote)}</small><br>`;
   if (!real) return `<b>${esc(h.name)}</b><br>${fallback}<small>${h.placeId ? "Hotel details unavailable right now" : "Sample hotel, approximate area"}</small>`;
   // Google's photo first; if it fails to load, swap in the same representative photo the hotel cards use.
@@ -32,10 +41,10 @@ function hotelPopup(h: Hotel, real?: PlaceInfo | null) {
 // `centre` is a looked-up point for a custom destination (no catalogue coordinates).
 export function mapStops(plan: Plan, dest: Destination, hotel: Hotel, centre?: Pt | null, real?: PlaceInfo | null) {
   const places = PLACES[dest.id], arrival = places?.arrival;
-  // A real hotel sits at its own Google location; a sample hotel at its area's checked point.
-  const hotelPt: Pt | undefined = real ? { lat: real.lat, lng: real.lng, place: real.name, osm: "" } : hotel.placeId ? undefined : places?.areas[hotel.area];
+  // A real hotel at its Google location; otherwise (sample hotel, or Google unavailable) its area's checked point, as the planner uses.
+  const hotelPt: Pt | undefined = real ? { lat: real.lat, lng: real.lng, place: real.name, osm: "" } : hotelPoint(dest, hotel);
   const stops: MapStop[] = [];
-  plan.days.forEach((d) => d.slots.forEach((x, i) => { const p = places?.stops[x.title]; if (p) stops.push({ key: `slot-${d.n}-${i}`, n: stops.length + 1, day: d.n, title: x.title, place: p.place, lat: p.lat, lng: p.lng }); }));
+  plan.days.forEach((d) => d.slots.forEach((x, i) => { const p = places?.stops[x.title]; if (p) stops.push({ key: `slot-${d.n}-${i}`, n: stops.length + 1, day: d.n, title: x.title, place: p.place, lat: p.lat, lng: p.lng, popup: stopPopup(dest.id, stops.length + 1, d.n, x.time, x.title, p.place, p.osm) }); }));
   const last = plan.days.length;
   // Fixed markers for a day (0 = all days). The arrival point only shows on the first and last day.
   const marks = (day: number): Mark[] => [
@@ -81,32 +90,34 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
             <span className="shrink-0 tabular-nums text-muted">{x.cost ? inr(x.cost) : "Free"}</span>
           </li>); })}
       </ul>
-      <p className="mt-3 text-sm text-muted">🍽 {d.meal} ({dest.name})</p>
+      {d.travel && <p className="mt-3 text-sm text-muted">{travelText(d.travel)}</p>}
+      <p className="mt-1 text-sm text-muted">🍽 {d.meal} ({dest.name})</p>
     </li>
   );
 }
 
-// Straight-line distance between two checked points; shown as an estimate, never as a route.
-const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(x));
-};
 
 // Compact panel for one day: arrival point, hotel and stops in plan order, with straight-line transfer estimates between mapped points.
 type Row = { key: string; time: string; title: string; cost: string; suggested?: boolean; stop?: MapStop; pt?: { lat: number; lng: number }; mark: string };
 function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Plan["days"][number]; last: number; stops: MapStop[]; hotelPt?: Pt; arrival?: Pt; active: string; onPick: (s: MapStop) => void }) {
   const travel = "In travel cost";
+  const sightseeing = !!hotelPt && d.slots.some((_, i) => stops.some((s) => s.key === `slot-${d.n}-${i}`));
   const rows: Row[] = [
     ...(arrival && d.n === 1 ? [{ key: "arrive", time: "Arrival", title: `Suggested arrival point: ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
+    // Sightseeing days start and end at the hotel, so both transfers show.
+    ...(sightseeing && d.n !== 1 ? [{ key: "from", time: "Start", title: "From the hotel", cost: "", pt: hotelPt, mark: "H" }] : []),
     ...d.slots.map((x, i) => {
       const key = `slot-${d.n}-${i}`, stop = stops.find((s) => s.key === key), atHotel = /^(Arrive|Check out)/.test(x.title);
       return { key, time: x.time, title: x.title, cost: x.cost ? inr(x.cost) : "Free", suggested: x.suggested, stop, pt: atHotel ? hotelPt : stop, mark: atHotel && hotelPt ? "H" : stop ? String(stop.n) : "" };
     }),
+    // Back to the hotel at the end of a sightseeing day, so the return leg is part of the plan.
+    ...(sightseeing && d.n !== last ? [{ key: "back", time: "After", title: "Back to the hotel", cost: "", pt: hotelPt, mark: "H" }] : []),
     ...(arrival && d.n === last ? [{ key: "depart", time: "Departure", title: `Depart via ${arrival.place}`, cost: travel, pt: arrival, mark: "✈" }] : []),
   ];
   return (
     <div className="text-sm">
       <p className="font-serif text-xl leading-snug"><span className="text-sun">Day {d.n}</span> · {d.theme}</p>
+      {d.travel && <p className="mt-1 text-xs text-muted">{travelText(d.travel)}</p>}
       <ol className="mt-3">
         {rows.map((r, i) => {
           const prev = rows[i - 1]?.pt, dist = prev && r.pt ? km(prev, r.pt) : null;

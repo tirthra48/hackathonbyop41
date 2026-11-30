@@ -37,7 +37,8 @@ export default function Terrain3D({ marks: fixed, stops, day, active, onPick, on
     // eslint-disable-next-line react-hooks/immutability -- false positive: the marker DOM is built from copies of these strings
     for (const k of fixed) { add(k.lng, k.lat, k.text, k.cls, k.title, undefined, k.popup); b.extend([k.lng, k.lat]); }
     for (const s of stops) {
-      add(s.lng, s.lat, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim", `${s.n}. ${s.title} — ${s.place}`, () => pick.current(s));
+      add(s.lng, s.lat, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim", `${s.n}. ${s.title} — ${s.place}`, () => pick.current(s), s.popup);
+      if (s.key === active) marks.at(-1)!.togglePopup(); // open the selected stop's card
       if (on(s)) b.extend([s.lng, s.lat]);
     }
     if (!b.isEmpty()) m.fitBounds(b, { padding: { top: 60, bottom: 60, left: 60, right: 60 + panelPad() }, maxZoom: 13, pitch: 60, bearing: -20, duration: 800 });

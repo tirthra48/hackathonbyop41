@@ -3,7 +3,7 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 
-export type MapStop = { key: string; n: number; day: number; title: string; place: string; lat: number; lng: number };
+export type MapStop = { key: string; n: number; day: number; title: string; place: string; lat: number; lng: number; popup?: string }; // popup: escaped HTML
 // Fixed markers that aren't numbered stops: hotel area (H), suggested arrival point (✈), custom destination centre (•).
 export type Mark = { key: string; text: string; cls: string; title: string; lat: number; lng: number; popup?: string }; // popup: escaped HTML
 
@@ -48,15 +48,19 @@ export default function TripMap({ marks, stops, day, onPick, active = "", satell
     layer.clearLayers();
     const on = (s: MapStop) => !day || s.day === day;
     const focus: Leaflet.LatLngExpression[] = [];
+    let open: Leaflet.Marker | undefined; // the selected stop: its card opens after the view settles (auto-pans into view)
     for (const k of marks) { const mk = L.marker([k.lat, k.lng], { icon: pin(L, k.text, k.cls), title: k.title, keyboard: true }).addTo(layer); if (k.popup) mk.bindPopup(k.popup, { maxWidth: 240 }); focus.push([k.lat, k.lng]); }
     for (const s of stops) {
       const mk = L.marker([s.lat, s.lng], { icon: pin(L, String(s.n), on(s) ? (s.key === active ? "trip-pin-active" : "") : "trip-pin-dim"), title: `${s.n}. ${s.title} — ${s.place}`, zIndexOffset: on(s) ? 1000 : 0, keyboard: true }).addTo(layer);
+      if (s.popup) mk.bindPopup(s.popup, { maxWidth: 240, autoPanPadding: [24, 24] });
       mk.on("click", () => pick.current(s));
       if (on(s)) focus.push([s.lat, s.lng]);
+      if (s.key === active) open = mk;
     }
     const ordered = stops.filter((s) => day && s.day === day);
     if (ordered.length > 1) L.polyline(ordered.map((s) => [s.lat, s.lng]), { color: "#a4522c", weight: 3, dashArray: "6 8" }).bindTooltip("Stop order", { sticky: true }).addTo(layer);
-    if (focus.length) m.fitBounds(L.latLngBounds(focus), { paddingTopLeft: [36, 36], paddingBottomRight: [36 + panelPad(), 36], maxZoom: 14 });
+    if (focus.length) m.fitBounds(L.latLngBounds(focus), { paddingTopLeft: [36, 36], paddingBottomRight: [36 + panelPad(), 36], maxZoom: 14, animate: false });
+    open?.openPopup();
   };
 
   useEffect(() => { pick.current = onPick; redraw.current = draw; satFail.current = onSatelliteFail; });
