@@ -54,7 +54,7 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
       <ul className="mt-3 space-y-2">
         {d.slots.map((x, i) => { const key = `slot-${d.n}-${i}`, n = pinOf(key); return (
           <li key={key} id={key} className={`flex justify-between gap-4 rounded-lg ${active === key ? "bg-sun/10 outline outline-2 outline-sun/40" : ""}`}>
-            <span>{n && <span className="trip-pin mr-2 align-middle" style={{ display: "inline-grid", width: 22, height: 22, fontSize: 11 }} aria-label={`Map pin ${n}`}>{n}</span>}<b className="text-gold">{x.time}</b> — {x.title}</span>
+            <span>{n && <span className="trip-pin mr-2 align-middle" style={{ display: "inline-grid", width: 22, height: 22, fontSize: 11 }} aria-label={`Map pin ${n}`}>{n}</span>}<b className="text-gold">{x.time}</b> — {x.title}{x.suggested && <span className="ml-2 rounded-full bg-sun/10 px-2 py-0.5 align-middle text-xs text-sun" title="Free idea suggested by Claude">Suggested</span>}</span>
             <span className="shrink-0 tabular-nums text-muted">{x.cost ? inr(x.cost) : "Free"}</span>
           </li>); })}
       </ul>

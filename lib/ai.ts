@@ -2,7 +2,7 @@ import type { Destination, Hotel, Tag } from "./data.ts";
 
 // Runs in the browser (demo mode) and in the Node API (connected mode). All amounts are per-person INR estimates.
 
-export type Slot = { time: string; title: string; cost: number };
+export type Slot = { time: string; title: string; cost: number; suggested?: boolean }; // suggested: free idea filled in by Claude on the API
 export type Day = { n: number; theme: string; slots: Slot[]; meal: string };
 export type Plan = {
   days: Day[];

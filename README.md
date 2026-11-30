@@ -39,6 +39,7 @@ Checks: `npm test` (ranking, costs and planner self-check), `npm run typecheck` 
 | `server/.env` | `SUPABASE_URL` | Project URL |
 | `server/.env` | `SUPABASE_ANON_KEY` | anon / publishable key |
 | `server/.env` | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key (**server only**) |
+| `server/.env` | `ANTHROPIC_API_KEY` | Optional Claude API key (**server only**). When set, generating an itinerary asks Claude (Opus 5.5) to replace "Free time to explore" with specific free things to do, marked "Suggested". Without it, or if the call fails, the plan keeps its free-time slots. |
 
 Start from `.env.example` and `server/.env.example`. Real `.env*` files are git-ignored. Restart `npm run dev` after changing `.env.local`.
 

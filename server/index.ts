@@ -6,6 +6,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { DESTINATIONS, TAGS, findDestination, hotelsFor } from "../lib/data.ts";
 import type { Tag } from "../lib/data.ts";
 import { generatePlan } from "../lib/ai.ts";
+import { fillFreeTime, suggestionsEnabled } from "./suggest.ts";
 
 const env = process.env;
 const missing = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"].filter((k) => !env[k]);
@@ -28,7 +29,7 @@ const nameOf = (u: User, v: unknown) => str(v, 40) || str(u.user_metadata?.name,
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "20kb" }));
-app.get("/api/health", (_req, res) => { res.json({ ok: true, supabase: !missing.length }); });
+app.get("/api/health", (_req, res) => { res.json({ ok: true, supabase: !missing.length, suggestions: suggestionsEnabled }); });
 app.use("/api", (_req, res, next) => (missing.length ? res.status(503).json({ error: `API not configured. Missing: ${missing.join(", ")}` }) : next()));
 
 // Every route below needs a valid Supabase access token.
@@ -165,7 +166,7 @@ app.post("/api/trips/:id/itinerary", load(true), async (_req, res) => {
     admin!.from("trip_members").select("user_id", { count: "exact", head: true }).eq("trip_id", trip.id),
   ]);
   const average = (summary as { average: number | null }[])[0]?.average ?? 0; // 0 → budget not shared yet, so no over-budget flag
-  const plan = generatePlan(dest, hotel, average, trip.prefs as Tag[], trip.days, members.count ?? 1);
+  const plan = await fillFreeTime(generatePlan(dest, hotel, average, trip.prefs as Tag[], trip.days, members.count ?? 1), dest, hotel, trip.prefs as Tag[]);
   res.locals.trip = must(await admin!.from("trips").update({ itinerary: plan, updated_at: new Date().toISOString() }).eq("id", trip.id).select("*").single());
   await send(res);
 });
