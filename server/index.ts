@@ -177,5 +177,9 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ error: status === 500 ? "Something went wrong. Try again." : err.message });
 });
 
-const port = Number(env.PORT ?? 4000);
-app.listen(port, () => console.log(`Wandrly API on http://localhost:${port}${missing.length ? ` (not configured, missing ${missing.join(", ")})` : ""}`));
+// On Vercel the exported app runs as a function; locally it listens on PORT.
+if (!env.VERCEL) {
+  const port = Number(env.PORT ?? 4000);
+  app.listen(port, () => console.log(`Wandrly API on http://localhost:${port}${missing.length ? ` (not configured, missing ${missing.join(", ")})` : ""}`));
+}
+export default app;

@@ -53,6 +53,14 @@ Supabase's built-in email sender only allows a few emails per hour. Add custom S
 - The group average comes from the `trip_budget_summary()` function. It returns nothing to non-members and hides the average until **3** budgets are in, so no single amount can be worked out. A solo trip shows its one budget to its owner.
 - Share links, WhatsApp text, print views and saved itineraries carry only the group average (or nothing yet), never individual budgets or member names. The API never logs request bodies.
 
+## Deploy on Vercel
+
+The website and the API are two Vercel projects from this same repo. The website forwards `/api/*` to `API_URL`; if that is missing it points at `localhost:4000`, and Vercel answers 404 (`DNS_HOSTNAME_RESOLVED_PRIVATE`).
+
+1. **API project:** Add New → Project → this repo → **Root Directory `server`** (keep "Include files outside the Root Directory" on, the API uses `lib/`). Vercel detects Express from `server/index.ts`, which exports the app. Environment variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, optional `ANTHROPIC_API_KEY`. Deploy, then open `https://<api-project>.vercel.app/api/health`; it should show `"supabase":true`.
+2. **Website project:** Settings → Environment Variables → `API_URL` = the API project's URL (no trailing slash), plus `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. **Redeploy**: the `/api` forwarding is fixed at build time.
+3. **Supabase:** Authentication → URL Configuration → add the website URL to Redirect URLs (`https://<site>.vercel.app/**`) so email sign-in links work.
+
 ## Test invites from a second device
 
 1. Put both devices on the same Wi-Fi. Run both services and open the web app **via the LAN address** that `npm run dev` prints (e.g. `http://192.168.1.20:3000`), not `localhost`, because invite links use the address you're on.
