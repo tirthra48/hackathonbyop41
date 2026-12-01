@@ -8,6 +8,9 @@ import { PLACES, findPlace, type Pt } from "@/lib/places";
 import { usePlace, type PlaceInfo } from "@/lib/place";
 import { average } from "@/lib/trip";
 import { longWeekends, type LongWeekend } from "@/lib/holidays";
+import { packing, sky, tripWeather, type DayWx, type TripWx } from "@/lib/weather";
+import { bookLinks } from "@/lib/book";
+import { occupancy } from "@/lib/ai";
 import dynamic from "next/dynamic";
 import { SAT, type Mark, type MapStop } from "./TripMap";
 import { Btn } from "../fx";
@@ -77,7 +80,9 @@ export function CostBreakdown({ plan, hotel }: { plan: Plan; hotel: Hotel }) {
   );
 }
 
-export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow }: { d: Plan["days"][number]; dest: Destination; pinOf: (key: string) => number | undefined; active?: string; selected?: boolean; onShow?: () => void }) {
+const WxLine = ({ w, typical }: { w?: DayWx; typical?: boolean }) => w ? <p className="mt-1 text-sm text-muted">{sky(w.code)[0]} {sky(w.code)[1]} · {w.max}° / {w.min}° · {w.rain}{typical && " (typical)"}</p> : null;
+
+export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow, wx, typical }: { d: Plan["days"][number]; dest: Destination; pinOf: (key: string) => number | undefined; active?: string; selected?: boolean; onShow?: () => void; wx?: DayWx; typical?: boolean }) {
   return (
     <li className={`glass rounded-2xl p-6 ${selected ? "ring-2 ring-sun/50" : ""}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -91,6 +96,7 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
             <span className="shrink-0 tabular-nums text-muted">{x.cost ? inr(x.cost) : "Free"}</span>
           </li>); })}
       </ul>
+      <WxLine w={wx} typical={typical} />
       {d.travel && <p className="mt-3 text-sm text-muted">{travelText(d.travel)}</p>}
       <p className="mt-1 text-sm text-muted">🍽 {d.meal} ({dest.name})</p>
     </li>
@@ -100,7 +106,7 @@ export function DayCard({ d, dest, pinOf, active = "", selected = false, onShow 
 
 // Compact panel for one day: arrival point, hotel and stops in plan order, with straight-line transfer estimates between mapped points.
 type Row = { key: string; time: string; title: string; cost: string; suggested?: boolean; stop?: MapStop; pt?: { lat: number; lng: number }; mark: string; transfer?: boolean };
-function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Plan["days"][number]; last: number; stops: MapStop[]; hotelPt?: Pt; arrival?: Pt; active: string; onPick: (s: MapStop) => void }) {
+function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick, wx, typical }: { d: Plan["days"][number]; last: number; stops: MapStop[]; hotelPt?: Pt; arrival?: Pt; active: string; onPick: (s: MapStop) => void; wx?: DayWx; typical?: boolean }) {
   const travel = "In travel cost";
   const sightseeing = !!hotelPt && d.slots.some((_, i) => stops.some((s) => s.key === `slot-${d.n}-${i}`));
   // Plans made before arrival/transfer rows existed get them added here; newer plans carry them as slots.
@@ -123,6 +129,7 @@ function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Pla
   return (
     <div className="text-sm">
       <p className="font-serif text-xl leading-snug"><span className="text-sun">Day {d.n}</span> · {d.theme}</p>
+      <WxLine w={wx} typical={typical} />
       {d.travel && <p className="mt-1 text-xs text-muted">{travelText(d.travel)}</p>}
       <ol className="mt-3">
         {rows.map((r, i) => {
@@ -148,8 +155,33 @@ function DayPanel({ d, last, stops, hotelPt, arrival, active, onPick }: { d: Pla
 
 const Terrain3D = dynamic(() => import("./Terrain3D"), { ssr: false, loading: () => <div className="h-full w-full bg-cream/5" /> });
 
+function Packing({ dest, plan, wx, dated }: { dest: Destination; plan: Plan; wx: TripWx | null; dated: boolean }) {
+  const items = packing(dest, plan, wx);
+  return (
+    <section aria-label="Weather and packing" className="glass rounded-2xl p-6">
+      <h3 className="font-serif text-2xl">Weather &amp; packing</h3>
+      <p className="mt-1 text-sm text-muted">{wx ? (wx.kind === "forecast" ? "Based on the forecast for your dates (Open-Meteo)." : "Based on typical weather: these dates last year (Open-Meteo). Check the forecast closer to the trip.") : dated ? "Weather isn't available right now, so this is based on the trip alone." : "Based on the trip. Add a start date to include the weather."}</p>
+      {wx && <ul className="mt-3 flex gap-2 overflow-x-auto pb-1 text-sm">{wx.days.map((w, i) => <li key={w.date} className="shrink-0 rounded-xl border border-cream/15 px-3 py-2"><span className="text-xs text-muted">Day {i + 1}</span><br />{sky(w.code)[0]} {w.max}° / {w.min}°<br /><span className="text-xs text-muted">{w.rain}</span></li>)}</ul>}
+      <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">{items.map((x) => <li key={x}>☐ {x}</li>)}</ul>
+    </section>
+  );
+}
+
+function Book({ links }: { links: ReturnType<typeof bookLinks> }) {
+  return (
+    <section aria-label="Book and check live prices" className="glass no-print rounded-2xl p-6">
+      <h3 className="font-serif text-2xl">Book & check live prices</h3>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-3">
+        {links.map((l) => <li key={l.label}><a href={l.href} target="_blank" rel="noopener noreferrer" className="block h-full rounded-xl border border-cream/20 p-3 hover:bg-cream/5"><b className="block">{l.label} ↗</b><span className="text-xs text-muted">{l.sub}</span></a></li>)}
+      </ul>
+      <p className="mt-2 text-xs text-muted">Opens the booking site with your dates filled in. Prices there are live; Wandrly&apos;s numbers above are estimates. Wandrly doesn&apos;t book or earn from these links.</p>
+    </section>
+  );
+}
+
 // Read-only plan view: used in the app and on the shared/print page. All amounts are per-person estimates.
-export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { plan: Plan; dest: Destination; hotel: Hotel; budgetLabel?: string }) {
+// trip: dates and people for weather and booking links (absent on old callers → those sections adapt).
+export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget", trip }: { plan: Plan; dest: Destination; hotel: Hotel; budgetLabel?: string; trip?: { start: string; travellers: number; from?: string } }) {
   const b = plan.breakdown, adj = plan.adjustments ?? [];
   const [day, setDay] = useState(1);
   const [active, setActive] = useState("");
@@ -168,6 +200,17 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
   const real = usePlace(hotel.placeId);
   const { stops, hotelPt, arrival, marks, has: hasMap } = mapStops(plan, dest, hotel, centre, real);
   const pinOf = (key: string) => stops.find((x) => x.key === key)?.n;
+  // Weather at the hotel (or arrival point / first stop / custom place), once dates are set.
+  const wxAt = hotelPt ?? arrival ?? stops[0] ?? centre ?? undefined, start = trip?.start ?? "";
+  const [wx, setWx] = useState<TripWx | null>(null);
+  useEffect(() => {
+    if (!wxAt || !start) { setWx(null); return; }
+    let alive = true;
+    tripWeather(wxAt.lat, wxAt.lng, start, plan.days.length).then((w) => { if (alive) setWx(w); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the point object is rebuilt each render; its coordinates are what matter
+  }, [wxAt?.lat, wxAt?.lng, start, plan.days.length]);
+  const wxOf = (n: number) => wx?.days[n - 1], typical = wx?.kind === "typical";
   const mapView = hasMap && !list;
   const d = plan.days.find((x) => x.n === day) ?? plan.days[0];
   const pick = (x: MapStop) => { setDay(x.day); setActive(x.key); };
@@ -214,16 +257,18 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
                 : <TripMap marks={marks(day)} stops={stops} day={day} active={active} onPick={pick} satellite={sat} onSatelliteFail={satFailed} className="h-full border-0" />}
             </div>
             <div data-map-panel className="glass mt-3 rounded-xl p-4 lg:absolute lg:right-3 lg:top-3 lg:z-[500] lg:mt-0 lg:max-h-[calc(100%-1.5rem)] lg:w-[22rem] lg:overflow-y-auto lg:shadow-lg">
-              <DayPanel d={d} last={plan.days.length} stops={stops} hotelPt={hotelPt} arrival={arrival} active={active} onPick={pick} />
+              <DayPanel d={d} last={plan.days.length} stops={stops} hotelPt={hotelPt} arrival={arrival} active={active} onPick={pick} wx={wxOf(d.n)} typical={typical} />
             </div>
           </div>
           <p className="mt-2 text-xs text-muted">{note && <b className="text-cream">{note} </b>}<span className="font-semibold text-forest">H</span> hotel area (approximate; sample hotel) · numbered pins follow the plan{sat && !SAT.sharp && " · satellite imagery is 10 m resolution, so it blurs when zoomed in close (Street map shows more detail)"} · ✈ suggested arrival point (the usual airport or station; return travel is a cost estimate and nothing is booked) · dashed line = stop order, not directions. No routing data is used, so distances are straight-line estimates. Stops without checked coordinates stay in the list without a pin.{centre && <> The {dest.name} pin is an approximate location from OpenStreetMap.</>}</p>
         </section>
       )}
       <ol className={`space-y-4 ${mapView ? "hidden print:block" : ""}`}>
-        {plan.days.map((x) => <DayCard key={x.n} d={x} {...{ dest, pinOf, active }} onShow={hasMap ? () => { setDay(x.n); setList(false); } : undefined} />)}
+        {plan.days.map((x) => <DayCard key={x.n} d={x} {...{ dest, pinOf, active, typical }} wx={wxOf(x.n)} onShow={hasMap ? () => { setDay(x.n); setList(false); } : undefined} />)}
       </ol>
+      <Packing dest={dest} plan={plan} wx={wx} dated={!!start} />
       <CostBreakdown plan={plan} hotel={hotel} />
+      {trip && <Book links={bookLinks({ dest, hotel, start, days: plan.days.length, travellers: trip.travellers, rooms: occupancy(trip.travellers).rooms, from: trip.from })} />}
     </div>
   );
 }
@@ -353,7 +398,7 @@ export default function Itinerary({ trip, update, go, remote }: StepProps) {
                   </ul>
                 </section>
               )}
-              <ItineraryView plan={plan} dest={dest} hotel={hotel} budgetLabel={solo ? "budget" : "group average budget"} />
+              <ItineraryView plan={plan} dest={dest} hotel={hotel} budgetLabel={solo ? "budget" : "group average budget"} trip={{ start: trip.start, travellers: trip.members.length, from: trip.answers?.city }} />
               <div className="mt-8 text-center">{host && <Btn onClick={() => go("share")}>Share this plan</Btn>}</div>
             </div>
           )}

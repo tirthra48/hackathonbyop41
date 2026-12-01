@@ -34,7 +34,7 @@ export default function TripView() {
       <p className="mt-2 text-lg text-muted">{dest.name} · {s.k} days · {fmtDate(s.s)} · {s.m} {s.m === 1 ? "traveller" : "travellers"}</p>
       <p className="mt-1 text-muted">Stay: {hotel.name}, {hotel.area}{s.b > 0 && <> · Group average budget: {inr(s.b)} per person</>}</p>
       <p className="mt-1 text-xs text-muted">Costs are indicative estimates, not live prices. Hotel details are sample data.</p>
-      <div className="mt-8"><ItineraryView plan={plan} dest={dest} hotel={hotel} budgetLabel={s.m > 1 ? "group average budget" : "budget"} /></div>
+      <div className="mt-8"><ItineraryView plan={plan} dest={dest} hotel={hotel} budgetLabel={s.m > 1 ? "group average budget" : "budget"} trip={{ start: s.s, travellers: s.m }} /></div>
     </main>
   );
 }

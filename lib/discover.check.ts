@@ -6,6 +6,8 @@ import { alternatives, generatePlan, hotelPoint, km } from "./ai.ts";
 import { PLACES } from "./places.ts";
 import { nextMonthStart } from "./trip.ts";
 import { longWeekends } from "./holidays.ts";
+import { packing } from "./weather.ts";
+import { bookLinks } from "./book.ts";
 import { existsSync } from "node:fs";
 
 assert.ok(DESTINATIONS.length >= 24, "catalogue has at least 24 places");
@@ -142,4 +144,20 @@ console.log("ok: one area per day across", DESTINATIONS.length, "destinations");
   assert.ok(!lw.some((w) => w.names.includes("Gandhi Jayanti")), "a Saturday holiday adds no day");
   assert.ok(longWeekends(new Date(2027, 0, 1), 2).every((w) => w.start >= "2027-01-01"), "only upcoming");
   console.log("ok: long weekends");
+}
+
+// Packing list and booking links (offline: weather passed in).
+{
+  const goa = findDestination("Goa"), man = findDestination("Manali"), bali = findDestination("Bali");
+  const cold = { kind: "typical" as const, days: [{ date: "2027-01-23", max: 9, min: -2, wet: true, rain: "5 mm rain", code: 73 }] };
+  const m = packing(man, generatePlan(man, HOTELS.manali[0], 0, [], 4, 1), cold);
+  assert.ok(m.some((x) => /Thermals/.test(x)) && m.some((x) => /snow/.test(x)) && m.some((x) => /Umbrella/.test(x)));
+  assert.ok(packing(bali, generatePlan(bali, hotelsFor(bali)[0], 0, [], 4, 1), null).some((x) => /Passport/.test(x)), "abroad → passport");
+  assert.ok(!packing(goa, generatePlan(goa, HOTELS.goa[0], 0, [], 4, 1), null).some((x) => /Passport/.test(x)));
+  const l = bookLinks({ dest: goa, hotel: HOTELS.goa[0], start: "2027-01-23", days: 4, travellers: 3, rooms: 2, from: "Mumbai" });
+  assert.match(l[0].href, /checkin=2027-01-23&checkout=2027-01-26/); assert.match(l[0].href, /group_adults=3&no_rooms=2/); assert.match(l[0].label, /Hotels in Candolim/, "sample hotel → area search");
+  assert.match(decodeURIComponent(l[1].href), /Flights from Mumbai to Goa International Airport on 2027-01-23 through 2027-01-26/);
+  assert.ok(!bookLinks({ dest: bali, hotel: hotelsFor(bali)[0], start: "", days: 4, travellers: 1, rooms: 1 }).some((x) => /Trains/.test(x.label)), "no trains abroad");
+  assert.ok(!bookLinks({ dest: findDestination("Hampi"), hotel: hotelsFor(findDestination("Hampi"))[0], start: "", days: 3, travellers: 1, rooms: 1 }).some((x) => /Flights/.test(x.label)), "rail arrival → no flights link");
+  console.log("ok: packing and booking links");
 }
