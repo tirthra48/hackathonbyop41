@@ -5,6 +5,7 @@ import { DEFAULT_ANSWERS, rank } from "./discover.ts";
 import { alternatives, generatePlan, hotelPoint, km } from "./ai.ts";
 import { PLACES } from "./places.ts";
 import { nextMonthStart } from "./trip.ts";
+import { longWeekends } from "./holidays.ts";
 import { existsSync } from "node:fs";
 
 assert.ok(DESTINATIONS.length >= 24, "catalogue has at least 24 places");
@@ -130,4 +131,15 @@ console.log("ok: one area per day across", DESTINATIONS.length, "destinations");
     assert.equal(p.days[0].theme, "Arrival and settling in");
   }
   console.log("ok: arrival and departure days");
+}
+
+// Long weekends: weekends + holidays, at most one leave day; holidays on weekends don't count.
+{
+  const lw = longWeekends(new Date(2026, 11, 1), 20), at = (s: string) => lw.find((w) => w.start === s);
+  assert.deepEqual(at("2026-12-25"), { start: "2026-12-25", end: "2026-12-27", days: 3, leave: [], names: ["Christmas"] });
+  assert.deepEqual(at("2027-04-15"), { start: "2027-04-15", end: "2027-04-19", days: 5, leave: ["2027-04-16"], names: ["Ram Navami", "Mahavir Jayanti"] });
+  assert.equal(at("2027-01-23")?.leave[0], "2027-01-25", "Tuesday holiday → take the Monday off");
+  assert.ok(!lw.some((w) => w.names.includes("Gandhi Jayanti")), "a Saturday holiday adds no day");
+  assert.ok(longWeekends(new Date(2027, 0, 1), 2).every((w) => w.start >= "2027-01-01"), "only upcoming");
+  console.log("ok: long weekends");
 }

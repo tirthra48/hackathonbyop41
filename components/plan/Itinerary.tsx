@@ -7,6 +7,7 @@ import { Destination, Hotel, TAGS, Tag, findDestination, findHotel, hotelsFor, i
 import { PLACES, findPlace, type Pt } from "@/lib/places";
 import { usePlace, type PlaceInfo } from "@/lib/place";
 import { average } from "@/lib/trip";
+import { longWeekends, type LongWeekend } from "@/lib/holidays";
 import dynamic from "next/dynamic";
 import { SAT, type Mark, type MapStop } from "./TripMap";
 import { Btn } from "../fx";
@@ -227,6 +228,32 @@ export function ItineraryView({ plan, dest, hotel, budgetLabel = "budget" }: { p
   );
 }
 
+// Upcoming long weekends (public holidays + weekends, at most one day of leave). Tapping one sets the dates and length.
+const short = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); };
+function LongWeekends({ trip, pick }: { trip: StepProps["trip"]; pick: (w: LongWeekend) => void }) {
+  const [list] = useState(() => longWeekends(new Date(), 4));
+  if (!list.length) return null;
+  return (
+    <div className="sm:col-span-3">
+      <p className="text-sm">Upcoming long weekends <span className="text-muted">· tap one to use its dates</span></p>
+      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+        {list.map((w) => {
+          const on = trip.start === w.start && trip.days === w.days;
+          return (
+            <li key={w.start}>
+              <button type="button" aria-pressed={on} onClick={() => pick(w)} className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${on ? "border-sun bg-sun/10" : "border-cream/20 hover:bg-cream/5"}`}>
+                <b>{w.names.join(" + ")}</b> · {short(w.start)} – {short(w.end)}
+                <span className="block text-xs text-muted">{w.days} days{w.leave.length ? ` · take ${short(w.leave[0])} off` : " · no leave needed"}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-muted">Central Government holidays (Delhi). Your state or employer may differ, and Id dates can move by a day.</p>
+    </div>
+  );
+}
+
 export default function Itinerary({ trip, update, go, remote }: StepProps) {
   const saved = remote?.view.trip.itinerary;
   const host = !remote || remote.view.isHost;
@@ -290,6 +317,7 @@ export default function Itinerary({ trip, update, go, remote }: StepProps) {
               <input type="date" value={trip.start} onChange={(e) => update({ start: e.target.value })} className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-3 py-3" /></label>
             <label className="block text-sm">Trip name
               <input value={trip.name} maxLength={60} onChange={(e) => update({ name: e.target.value })} placeholder={`Trip to ${dest.name}`} className="mt-1 w-full rounded-xl border border-cream/20 bg-panel px-3 py-3" /></label>
+            {host && <LongWeekends trip={trip} pick={(w) => update({ start: w.start, days: Math.min(14, Math.max(2, w.days)) })} />}
             <fieldset className="sm:col-span-3"><legend className="mb-2 text-sm">Preferences</legend>
               <div className="flex flex-wrap gap-2">{TAGS.map((t) => <button key={t} type="button" aria-pressed={trip.prefs.includes(t)} onClick={() => toggle(t)} className={`rounded-full border px-4 py-1.5 text-sm capitalize ${trip.prefs.includes(t) ? "btn-sun border-transparent" : "border-cream/25"}`}>{t}</button>)}</div></fieldset>
             <div className="sm:col-span-3">{host ? <Btn onClick={regenerate}>{plan && shown === "done" ? "Regenerate itinerary" : "Generate itinerary"}</Btn> : <span className="text-sm text-muted">Only the host can change these.</span>}</div>
