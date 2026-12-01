@@ -160,8 +160,10 @@ function RemoteTrip({ id }: { id: string }) {
   const [photos, setPhotos] = useState<Photo[]>([]); // recap photos stay in this browser
   // 404 = the trip is gone or this account isn't one of its members (the API doesn't say which, by design).
   // Forget it in this browser so "New trip" doesn't reopen it, and say what happened instead of showing a stale form.
-  useEffect(() => { if (r.error?.status === 404) for (const m of ["solo", "group"]) if (store.get(tripKey(m)) === id) store.set(tripKey(m), ""); }, [r.error, id]);
-  if (r.error?.status === 404) return <><Header /><NoAccess /></>;
+  // A trip this browser remembered that no longer opens (deleted, or another account's) → just start a fresh one of that kind.
+  const remembered = (["solo", "group"] as const).find((m) => store.get(tripKey(m)) === id);
+  useEffect(() => { if (r.error?.status === 404 && remembered) { store.set(tripKey(remembered), ""); router.replace(`/plan?mode=${remembered}&new=1`); } }, [r.error, remembered, router]);
+  if (r.error?.status === 404) return <><Header />{remembered ? <Waiting text="Starting a fresh trip…" /> : <NoAccess />}</>;
   if (!r.view) return <><Header />{r.error ? <Problem text={r.error.text} /> : <Waiting text="Loading your trip…" />}</>;
   const remote = r as Remote;
   const trip = toTrip(r.view);
